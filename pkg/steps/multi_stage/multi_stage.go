@@ -406,9 +406,8 @@ func (s *multiStageTestStep) Requires() (ret []api.StepLink) {
 		}
 
 		for _, dependency := range step.Dependencies {
-			// if a fully-qualified pull spec was provided to the ci-operator for this dependency, then we don't need to
-			// create a step link since we won't do anything with this dependency other than passing the pull spec straight
-			// through in the environment variable.
+			// A pull-spec override is used directly, including for image volumes.
+			// It has no ci-operator image step to wait for.
 			if dependency.PullSpec != "" {
 				continue
 			}

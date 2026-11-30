@@ -390,7 +390,17 @@ func (s *multiStageTestStep) Requires() (ret []api.StepLink) {
 		claimRelease = s.clusterClaim.ClaimRelease(s.name)
 	}
 	var needsReleaseImage, needsReleasePayload bool
-	for _, step := range append(append(s.pre, s.test...), s.post...) {
+	// Observers start as soon as this step does, so any image they reference has
+	// to be built first as well. Build a new slice instead of appending to s.pre,
+	// whose backing array may otherwise be written to.
+	steps := make([]api.LiteralTestStep, 0, len(s.pre)+len(s.test)+len(s.post)+len(s.observers))
+	steps = append(steps, s.pre...)
+	steps = append(steps, s.test...)
+	steps = append(steps, s.post...)
+	for _, observer := range s.observers {
+		steps = append(steps, api.LiteralTestStep{From: observer.From, FromImage: observer.FromImage})
+	}
+	for _, step := range steps {
 		if link, ok := step.FromImageTag(); ok {
 			ret = append(ret, api.InternalImageLink(link))
 		} else {

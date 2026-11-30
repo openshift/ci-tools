@@ -772,20 +772,14 @@ func (r *reconciler) generateProwjob(ciopConfig *api.ReleaseBuildConfiguration,
 
 // withInjectedSourceRef adds an extra ref for the injected test's own source repository
 // when the resolved config needs it, i.e. when api.ReleaseBuildConfiguration.WithPresubmitFrom
-// had to carry over a project image build from that repository to satisfy one of the
-// injected test's dependencies (see its "Ref" field). Without this, that repository would
-// never be checked out in the job, and the carried-over image build would fail: neither the
-// base config's own refs nor the additional PRs under test include it.
+// had to carry over a project image build, the repository's build root, or a reference to
+// its checkout (src) or build outputs (root, bin, test-bin) from that repository. Without
+// this, that repository would never be checked out in the job, and the carried-over image
+// builds would fail: neither the base config's own refs nor the additional PRs under test
+// include it.
 func withInjectedSourceRef(refs []prowv1.Refs, ciopConfig *api.ReleaseBuildConfiguration, inject *api.MetadataWithTest) []prowv1.Refs {
 	injectRef := fmt.Sprintf("%s.%s", inject.Org, inject.Repo)
-	needsInjectedSource := false
-	for i := range ciopConfig.Images.Items {
-		if ciopConfig.Images.Items[i].Ref == injectRef {
-			needsInjectedSource = true
-			break
-		}
-	}
-	if !needsInjectedSource {
+	if !needsInjectedTestSourceRef(ciopConfig, injectRef) {
 		return refs
 	}
 	for _, ref := range refs {
@@ -799,6 +793,48 @@ func withInjectedSourceRef(refs []prowv1.Refs, ciopConfig *api.ReleaseBuildConfi
 		BaseRef:   inject.Branch,
 		PathAlias: ciopConfig.DeterminePathAlias(inject.Org, inject.Repo),
 	})
+}
+
+// needsInjectedTestSourceRef reports whether the resolved config references anything
+// that must be built from the injected test's source repository checkout.
+func needsInjectedTestSourceRef(config *api.ReleaseBuildConfiguration, injectRef string) bool {
+	for i := range config.Images.Items {
+		if config.Images.Items[i].Ref == injectRef {
+			return true
+		}
+	}
+	// WithPresubmitFrom carries the build root over under the ref whenever the
+	// injected test needs the repository's checkout or build outputs.
+	if _, ok := config.BuildRootImages[injectRef]; ok {
+		return true
+	}
+	// References to the namespaced images, checkout and build outputs all end with
+	// the ref.
+	suffix := fmt.Sprintf("-%s", injectRef)
+	for i := range config.Tests {
+		literal := config.Tests[i].MultiStageTestConfigurationLiteral
+		if literal == nil {
+			continue
+		}
+		for _, steps := range [][]api.LiteralTestStep{literal.Pre, literal.Test, literal.Post} {
+			for _, step := range steps {
+				if strings.HasSuffix(step.From, suffix) {
+					return true
+				}
+				for _, dependency := range step.Dependencies {
+					if strings.HasSuffix(dependency.Name, suffix) {
+						return true
+					}
+				}
+			}
+		}
+		for _, observer := range literal.Observers {
+			if strings.HasSuffix(observer.From, suffix) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (r *reconciler) clusterForJob(jobName string) (string, error) {

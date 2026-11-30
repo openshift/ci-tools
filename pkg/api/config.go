@@ -122,6 +122,40 @@ func pipelineImageDependency(source *ReleaseBuildConfiguration, dependency strin
 	return PipelineImageStreamTagReference(name), true
 }
 
+// sourceRepositoryArtifact returns the well-known pipeline tag a reference names, when
+// that tag is produced from the checkout of the configuration's own repository (the
+// source image, its build root, and the binary/test-binary images built from it) rather
+// than from an explicit image build. Those tags must be namespaced by ref just like
+// project images when a test is injected from another repository, or the test would run
+// in the wrong repository's checkout (or reference an image that is never built).
+func sourceRepositoryArtifact(reference string) (PipelineImageStreamTagReference, bool) {
+	name := reference
+	if idx := strings.Index(reference, ":"); idx >= 0 {
+		if reference[:idx] != PipelineImageStream {
+			return "", false
+		}
+		name = reference[idx+1:]
+	}
+	switch PipelineImageStreamTagReference(name) {
+	case PipelineImageStreamTagReferenceRoot,
+		PipelineImageStreamTagReferenceSource,
+		PipelineImageStreamTagReferenceBinaries,
+		PipelineImageStreamTagReferenceTestBinaries:
+		return PipelineImageStreamTagReference(name), true
+	}
+	return "", false
+}
+
+// hasRefCommands reports whether list already has an entry for ref.
+func hasRefCommands(list []RefCommands, ref string) bool {
+	for _, entry := range list {
+		if entry.Ref == ref {
+			return true
+		}
+	}
+	return false
+}
+
 // testImageReferences collects the images referenced anywhere in a test's expanded
 // (literal_steps) form: the names of its dependencies, and the `from` image each step
 // or observer runs in. Callers are responsible for resolving the test's workflow,
@@ -186,44 +220,52 @@ func renameSourceParent(result, source *ReleaseBuildConfiguration, renamed map[P
 		return parent
 	}
 
-	hasRefCommands := func(list []RefCommands) bool {
-		for _, entry := range list {
-			if entry.Ref == ref {
-				return true
-			}
-		}
-		return false
-	}
 	switch PipelineImageStreamTagReference(parent) {
 	case PipelineImageStreamTagReferenceBinaries:
-		if source.BinaryBuildCommands != "" && !hasRefCommands(result.BinaryBuildCommandsList) {
+		if source.BinaryBuildCommands != "" && !hasRefCommands(result.BinaryBuildCommandsList, ref) {
 			result.BinaryBuildCommandsList = append(result.BinaryBuildCommandsList, RefCommands{Ref: ref, Commands: source.BinaryBuildCommands})
 		}
 	case PipelineImageStreamTagReferenceTestBinaries:
-		if source.TestBinaryBuildCommands != "" && !hasRefCommands(result.TestBinaryBuildCommandsList) {
+		if source.TestBinaryBuildCommands != "" && !hasRefCommands(result.TestBinaryBuildCommandsList, ref) {
 			result.TestBinaryBuildCommandsList = append(result.TestBinaryBuildCommandsList, RefCommands{Ref: ref, Commands: source.TestBinaryBuildCommands})
 		}
 	}
 	return fmt.Sprintf("%s-%s", parent, ref)
 }
 
-// includeInjectedTestSourceImages copies any project-built pipeline images that the
-// injected test references (in a dependency name or a step/observer `from`) from
-// source into result, transitively following `from` and `inputs`, so that the images
-// are actually built and the "no base image import, project image build, or bundle
-// image build is configured to provide this dependency" error is not raised for them
-// at validation time.
+// sourceBuildRootForInjection returns source's own build root, in whichever form the
+// configuration expresses it.
+func sourceBuildRootForInjection(source *ReleaseBuildConfiguration) *BuildRootImageConfiguration {
+	if source.BuildRootImage != nil {
+		return source.BuildRootImage
+	}
+	if buildRoot, ok := source.BuildRootImages[""]; ok {
+		return &buildRoot
+	}
+	return nil
+}
+
+// includeInjectedTestSourceImages copies any project-built pipeline images, and the
+// well-known artifacts of the source repository's own checkout (src, root, bin,
+// test-bin), that the injected test references (in a dependency name or a
+// step/observer `from`) from source into result, transitively following `from` and
+// `inputs`, so that the images are actually built and the "no base image import,
+// project image build, or bundle image build is configured to provide this dependency"
+// error is not raised for them at validation time.
 //
-// The images are namespaced with the source repository's "org.repo" ref, matching the
-// convention used elsewhere (see registry/server.ResolveAndMergeConfigsAndInjectTest)
-// for images that must be built from a repository other than the base config's own
-// checkout. The injected test's dependencies are rewritten to point at the namespaced
-// images. Callers are responsible for ensuring that repository is actually checked out
-// (as an extra ref) wherever this configuration is ultimately run, or the added images
-// will fail to build.
+// The images and artifacts are namespaced with the source repository's "org.repo" ref,
+// matching the convention used elsewhere (see
+// registry/server.ResolveAndMergeConfigsAndInjectTest) for images that must be built
+// from a repository other than the base config's own checkout. The source repository's
+// build root and binary build commands are carried over under that ref so that its
+// checkout and build outputs can actually be produced. The injected test's references
+// are rewritten to point at the namespaced images. Callers are responsible for ensuring
+// that repository is actually checked out (as an extra ref) wherever this configuration
+// is ultimately run, or the added images will fail to build.
 func includeInjectedTestSourceImages(result, source *ReleaseBuildConfiguration, test *TestStepConfiguration) {
+	references := testImageReferences(test)
 	needed := map[PipelineImageStreamTagReference]bool{}
-	queue := testImageReferences(test)
+	queue := append([]string(nil), references...)
 	for len(queue) > 0 {
 		dependency := queue[0]
 		queue = queue[1:]
@@ -238,7 +280,14 @@ func includeInjectedTestSourceImages(result, source *ReleaseBuildConfiguration, 
 			}
 		}
 	}
-	if len(needed) == 0 {
+
+	sourceArtifacts := map[PipelineImageStreamTagReference]bool{}
+	for _, reference := range references {
+		if tag, ok := sourceRepositoryArtifact(reference); ok {
+			sourceArtifacts[tag] = true
+		}
+	}
+	if len(needed) == 0 && len(sourceArtifacts) == 0 {
 		return
 	}
 
@@ -248,11 +297,20 @@ func includeInjectedTestSourceImages(result, source *ReleaseBuildConfiguration, 
 		renamed[name] = PipelineImageStreamTagReference(fmt.Sprintf("%s-%s", name, ref))
 	}
 
-	if source.BuildRootImage != nil {
+	// The source image and the images built from it are built in the source
+	// repository's build root, so carry that over under the same ref.
+	if buildRoot := sourceBuildRootForInjection(source); buildRoot != nil {
 		if result.BuildRootImages == nil {
 			result.BuildRootImages = map[string]BuildRootImageConfiguration{}
 		}
-		result.BuildRootImages[ref] = *source.BuildRootImage.DeepCopy()
+		result.BuildRootImages[ref] = *buildRoot.DeepCopy()
+	}
+	// bin and test-bin are built from src by their respective commands.
+	if sourceArtifacts[PipelineImageStreamTagReferenceBinaries] && source.BinaryBuildCommands != "" && !hasRefCommands(result.BinaryBuildCommandsList, ref) {
+		result.BinaryBuildCommandsList = append(result.BinaryBuildCommandsList, RefCommands{Ref: ref, Commands: source.BinaryBuildCommands})
+	}
+	if sourceArtifacts[PipelineImageStreamTagReferenceTestBinaries] && source.TestBinaryBuildCommands != "" && !hasRefCommands(result.TestBinaryBuildCommandsList, ref) {
+		result.TestBinaryBuildCommandsList = append(result.TestBinaryBuildCommandsList, RefCommands{Ref: ref, Commands: source.TestBinaryBuildCommands})
 	}
 
 	for i := range source.Images.Items {
@@ -276,14 +334,17 @@ func includeInjectedTestSourceImages(result, source *ReleaseBuildConfiguration, 
 		result.Images.Items = append(result.Images.Items, image)
 	}
 
-	renameDependency := func(dependency string) string {
-		name, ok := pipelineImageDependency(source, dependency)
+	renameReference := func(reference string) string {
+		if tag, ok := sourceRepositoryArtifact(reference); ok {
+			return fmt.Sprintf("%s:%s-%s", PipelineImageStream, tag, ref)
+		}
+		name, ok := pipelineImageDependency(source, reference)
 		if !ok {
-			return dependency
+			return reference
 		}
 		newName, ok := renamed[name]
 		if !ok {
-			return dependency
+			return reference
 		}
 		return fmt.Sprintf("%s:%s", PipelineImageStream, newName)
 	}
@@ -294,16 +355,16 @@ func includeInjectedTestSourceImages(result, source *ReleaseBuildConfiguration, 
 	for _, steps := range [][]LiteralTestStep{literal.Pre, literal.Test, literal.Post} {
 		for i := range steps {
 			if steps[i].From != "" {
-				steps[i].From = renameDependency(steps[i].From)
+				steps[i].From = renameReference(steps[i].From)
 			}
 			for j := range steps[i].Dependencies {
-				steps[i].Dependencies[j].Name = renameDependency(steps[i].Dependencies[j].Name)
+				steps[i].Dependencies[j].Name = renameReference(steps[i].Dependencies[j].Name)
 			}
 		}
 	}
 	for i := range literal.Observers {
 		if literal.Observers[i].From != "" {
-			literal.Observers[i].From = renameDependency(literal.Observers[i].From)
+			literal.Observers[i].From = renameReference(literal.Observers[i].From)
 		}
 	}
 }

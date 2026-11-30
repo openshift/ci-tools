@@ -682,6 +682,31 @@ func TestWithInjectedSourceRef(t *testing.T) {
 				{Org: "openshift", Repo: "vcf-migration-operator", BaseRef: "main"},
 			},
 		},
+		{
+			name: "the injected test needs the source repo's checkout and build root, without any project image: its repo is added as an extra ref",
+			refs: prRefs,
+			ciopConfig: &api.ReleaseBuildConfiguration{
+				InputConfiguration: api.InputConfiguration{
+					BuildRootImages: map[string]api.BuildRootImageConfiguration{
+						"openshift.vcf-migration-operator": {FromRepository: true},
+					},
+				},
+				Tests: []api.TestStepConfiguration{{
+					As: "e2e-vsphere-vcf-migration",
+					MultiStageTestConfigurationLiteral: &api.MultiStageTestConfigurationLiteral{
+						Test: []api.LiteralTestStep{{
+							As:   "run",
+							From: "pipeline:src-openshift.vcf-migration-operator",
+						}},
+					},
+				}},
+			},
+			expected: append(append([]prowv1.Refs{}, prRefs...), prowv1.Refs{
+				Org:     "openshift",
+				Repo:    "vcf-migration-operator",
+				BaseRef: "main",
+			}),
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {

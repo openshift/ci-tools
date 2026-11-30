@@ -267,7 +267,7 @@ func TestWithPresubmitFrom(t *testing.T) {
 					As: "e2e",
 					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
 						Test: []LiteralTestStep{{
-							As: "run-e2e", From: "src", Commands: "true",
+							As: "run-e2e", From: "pipeline:src-openshift.vcf-migration-operator", Commands: "true",
 							Dependencies: []StepDependency{{Env: "VCF_MIGRATION_OPERATOR_IMAGE", Name: "pipeline:vcf-migration-operator-openshift.vcf-migration-operator"}},
 						}},
 					},
@@ -520,13 +520,75 @@ func TestWithPresubmitFrom(t *testing.T) {
 				Tests: []TestStepConfiguration{{
 					As: "e2e",
 					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
-						Pre:  []LiteralTestStep{{As: "setup", From: "src", Commands: "true"}},
+						Pre:  []LiteralTestStep{{As: "setup", From: "pipeline:src-org.source", Commands: "true"}},
 						Test: []LiteralTestStep{{As: "run", From: "pipeline:app-org.source", Commands: "true"}},
-						Post: []LiteralTestStep{{As: "cleanup", From: "src", Commands: "true"}},
+						Post: []LiteralTestStep{{As: "cleanup", From: "pipeline:src-org.source", Commands: "true"}},
 						Observers: []Observer{
 							{Name: "watch", From: "pipeline:app-org.source"},
-							{Name: "watch-src", From: "src"},
+							{Name: "watch-src", From: "pipeline:src-org.source"},
 						},
+					},
+				}},
+			},
+		},
+		{
+			name: "a test step running from the source repo's checkout is remapped to its namespaced src image",
+			base: &ReleaseBuildConfiguration{Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"}},
+			source: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "source", Branch: "main"},
+				InputConfiguration: InputConfiguration{
+					BuildRootImage: &BuildRootImageConfiguration{FromRepository: true},
+				},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test:      []LiteralTestStep{{As: "run", From: "src", Commands: "true"}},
+						Observers: []Observer{{Name: "watch", From: "pipeline:src"}},
+					},
+				}},
+			},
+			test: "e2e",
+			expected: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"},
+				InputConfiguration: InputConfiguration{
+					BuildRootImages: map[string]BuildRootImageConfiguration{"org.source": {FromRepository: true}},
+				},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test:      []LiteralTestStep{{As: "run", From: "pipeline:src-org.source", Commands: "true"}},
+						Observers: []Observer{{Name: "watch", From: "pipeline:src-org.source"}},
+					},
+				}},
+			},
+		},
+		{
+			name: "a test step running from the source repo's binary image carries its build commands",
+			base: &ReleaseBuildConfiguration{Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"}},
+			source: &ReleaseBuildConfiguration{
+				Metadata:            Metadata{Org: "org", Repo: "source", Branch: "main"},
+				BinaryBuildCommands: "make build",
+				InputConfiguration: InputConfiguration{
+					BuildRootImage: &BuildRootImageConfiguration{FromRepository: true},
+				},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", From: "bin", Commands: "true"}},
+					},
+				}},
+			},
+			test: "e2e",
+			expected: &ReleaseBuildConfiguration{
+				Metadata:                Metadata{Org: "org", Repo: "component", Branch: "main"},
+				BinaryBuildCommandsList: []RefCommands{{Ref: "org.source", Commands: "make build"}},
+				InputConfiguration: InputConfiguration{
+					BuildRootImages: map[string]BuildRootImageConfiguration{"org.source": {FromRepository: true}},
+				},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", From: "pipeline:bin-org.source", Commands: "true"}},
 					},
 				}},
 			},

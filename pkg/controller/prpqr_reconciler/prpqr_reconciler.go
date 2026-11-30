@@ -620,6 +620,10 @@ func (r *reconciler) generateProwjob(ciopConfig *api.ReleaseBuildConfiguration,
 	}
 
 	hashInput := prowgen.CustomHashInput(prpqrName)
+	refs, sourceCheckoutAdded, err := refsForInjectedTestJob(ciopConfig, baseCiop, prs, inject)
+	if err != nil {
+		return nil, err
+	}
 	var periodic *prowconfig.Periodic
 	for i := range ciopConfig.Tests {
 		test := ciopConfig.Tests[i]
@@ -640,6 +644,9 @@ func (r *reconciler) generateProwjob(ciopConfig *api.ReleaseBuildConfiguration,
 		}
 
 		jobBaseGen.PodSpec.Add(prowgen.InjectTestFrom(inject))
+		if sourceCheckoutAdded {
+			jobBaseGen.PodSpec.Add(prowgen.InjectTestSourceCheckout())
+		}
 		if latestPayloadPullspec != "" {
 			jobBaseGen.PodSpec.Add(prowgen.ReleaseLatest(latestPayloadPullspec))
 		}
@@ -698,6 +705,23 @@ func (r *reconciler) generateProwjob(ciopConfig *api.ReleaseBuildConfiguration,
 		return nil, fmt.Errorf("BUG: test '%s' not found in injected config", inject.Test)
 	}
 
+	periodic.ExtraRefs = refs
+
+	if err := r.prowConfigGetter.Defaulter().DefaultPeriodic(periodic); err != nil {
+		return nil, fmt.Errorf("failed to default the ProwJob: %w", err)
+	}
+
+	pj := pjutil.NewProwJob(pjutil.PeriodicSpec(*periodic), labels, annotations)
+	pj.Namespace = prpqrNamespace
+
+	return &pj, nil
+}
+
+// refsForInjectedTestJob builds the job's refs from the PRs under test and, when the
+// injected test's builds need it, adds its source repository as a checkout-only ref.
+// The returned bool reports whether that ref was added, so that ci-operator can be told
+// not to resolve it as a configuration to merge.
+func refsForInjectedTestJob(ciopConfig *api.ReleaseBuildConfiguration, baseCiop *api.Metadata, prs []v1.PullRequestUnderTest, inject *api.MetadataWithTest) ([]prowv1.Refs, bool, error) {
 	prsByRepo := make(map[string][]v1.PullRequestUnderTest)
 	for _, pr := range prs {
 		orgRepo := fmt.Sprintf("%s/%s", pr.Org, pr.Repo)
@@ -748,7 +772,12 @@ func (r *reconciler) generateProwjob(ciopConfig *api.ReleaseBuildConfiguration,
 		refs = append(refs, ref)
 	}
 
-	refs = withInjectedSourceRef(refs, ciopConfig, inject)
+	var sourceCheckoutAdded bool
+	var err error
+	refs, sourceCheckoutAdded, err = withInjectedSourceRef(refs, ciopConfig, inject)
+	if err != nil {
+		return nil, false, err
+	}
 
 	// If there are no refs, we are not testing against PR content, and can determine them from the injected test
 	if len(refs) == 0 {
@@ -758,41 +787,48 @@ func (r *reconciler) generateProwjob(ciopConfig *api.ReleaseBuildConfiguration,
 			BaseRef: baseCiop.Branch,
 		})
 	}
-	periodic.ExtraRefs = refs
-
-	if err := r.prowConfigGetter.Defaulter().DefaultPeriodic(periodic); err != nil {
-		return nil, fmt.Errorf("failed to default the ProwJob: %w", err)
-	}
-
-	pj := pjutil.NewProwJob(pjutil.PeriodicSpec(*periodic), labels, annotations)
-	pj.Namespace = prpqrNamespace
-
-	return &pj, nil
+	return refs, sourceCheckoutAdded, nil
 }
 
 // withInjectedSourceRef adds an extra ref for the injected test's own source repository
 // when the resolved config needs it, i.e. when api.ReleaseBuildConfiguration.WithPresubmitFrom
 // had to carry over a project image build, the repository's build root, or a reference to
-// its checkout (src) or build outputs (root, bin, test-bin) from that repository. Without
-// this, that repository would never be checked out in the job, and the carried-over image
-// builds would fail: neither the base config's own refs nor the additional PRs under test
-// include it.
-func withInjectedSourceRef(refs []prowv1.Refs, ciopConfig *api.ReleaseBuildConfiguration, inject *api.MetadataWithTest) []prowv1.Refs {
+// its checkout (src) or build outputs (root, bin, test-bin, rpms) from that repository.
+// Without this, that repository would never be checked out in the job, and the carried-over
+// image builds would fail: neither the base config's own refs nor the additional PRs under
+// test include it.
+func withInjectedSourceRef(refs []prowv1.Refs, ciopConfig *api.ReleaseBuildConfiguration, inject *api.MetadataWithTest) ([]prowv1.Refs, bool, error) {
 	injectRef := fmt.Sprintf("%s.%s", inject.Org, inject.Repo)
 	if !needsInjectedTestSourceRef(ciopConfig, injectRef) {
-		return refs
+		return refs, false, nil
 	}
 	for _, ref := range refs {
 		if ref.Org == inject.Org && ref.Repo == inject.Repo {
-			return refs
+			if ref.BaseRef != inject.Branch {
+				return nil, false, fmt.Errorf("cannot inject test %q from %s/%s@%s: the job already checks out %s/%s@%s, and a repository cannot be checked out at two branches", inject.Test, inject.Org, inject.Repo, inject.Branch, ref.Org, ref.Repo, ref.BaseRef)
+			}
+			return refs, false, nil
 		}
 	}
 	return append(refs, prowv1.Refs{
 		Org:       inject.Org,
 		Repo:      inject.Repo,
 		BaseRef:   inject.Branch,
-		PathAlias: ciopConfig.DeterminePathAlias(inject.Org, inject.Repo),
-	})
+		PathAlias: injectedSourcePathAlias(ciopConfig, inject),
+	}), true, nil
+}
+
+// injectedSourcePathAlias returns the canonical checkout path declared for the injected
+// test's own repository, if any. It deliberately does not fall back to the
+// configuration's scalar canonical_go_repository, which describes a different repository.
+func injectedSourcePathAlias(ciopConfig *api.ReleaseBuildConfiguration, inject *api.MetadataWithTest) string {
+	injectRef := fmt.Sprintf("%s.%s", inject.Org, inject.Repo)
+	for _, canonical := range ciopConfig.CanonicalGoRepositoryList {
+		if canonical.Ref == injectRef {
+			return canonical.Repository
+		}
+	}
+	return ""
 }
 
 // needsInjectedTestSourceRef reports whether the resolved config references anything

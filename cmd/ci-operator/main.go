@@ -377,7 +377,8 @@ type options struct {
 	branch       string
 	variant      string
 
-	injectTest string
+	injectTest               string
+	injectTestSourceCheckout bool
 
 	metadataRevision int
 
@@ -481,6 +482,7 @@ func bindOptions(flag *flag.FlagSet) *options {
 	flag.StringVar(&opt.variant, "variant", "", "Variant of the project's ci-operator config (used by configresolver)")
 
 	flag.StringVar(&opt.injectTest, "with-test-from", "", "Inject a test from another ci-operator config, specified by ORG/REPO@BRANCH{__VARIANT}:TEST or JSON (used by configresolver)")
+	flag.BoolVar(&opt.injectTestSourceCheckout, "with-test-from-source-checkout", false, "The injected test's source repository was added to the job's refs only so that its builds have a checkout; it is checked out but not resolved as a configuration to merge (used by configresolver)")
 
 	flag.StringVar(&opt.pullSecretPath, "image-import-pull-secret", "", "A set of dockercfg credentials used to import images for the tag_specification.")
 	flag.StringVar(&opt.pushSecretPath, "image-mirror-push-secret", "", "A set of dockercfg credentials used to mirror images for the promotion.")
@@ -576,6 +578,9 @@ func (o *options) Complete() error {
 	}
 	o.configSpec = config
 	o.jobSpec.Metadata = config.Metadata
+	if err := validateConfigRefs(o.configSpec, o.jobSpec); err != nil {
+		return results.ForReason("validating_config").ForError(err)
+	}
 	mergedConfig := o.injectTest != ""
 	if err := validation.IsValidResolvedConfiguration(o.configSpec, mergedConfig); err != nil {
 		return results.ForReason("validating_config").ForError(err)
@@ -2413,12 +2418,52 @@ func resolveGCSCredentialsSecret(jobSpec *api.JobSpec) string {
 	return api.GCSUploadCredentialsSecret
 }
 
-// isInjectedTestSourceCheckout reports whether ref exists only so that the source
-// repository of a test injected with --with-test-from is checked out, i.e. whether it
-// was added by withInjectedSourceRef in pkg/controller/prpqr_reconciler. Those refs
-// carry no pull requests, so they cannot be confused with a PR under test.
-func isInjectedTestSourceCheckout(ref prowapi.Refs, injectTest *api.MetadataWithTest) bool {
-	if injectTest == nil || len(ref.Pulls) > 0 {
+// validateConfigRefs ensures every ref-qualified build in the configuration has a
+// matching checkout in the job. Without one (e.g. a test injected with --with-test-from
+// whose source repository is not among the job's refs), the build has no source to run
+// against, and the graph would fail later with a much less obvious error.
+func validateConfigRefs(config *api.ReleaseBuildConfiguration, jobSpec *api.JobSpec) error {
+	refs := sets.New[string]()
+	if jobSpec.Refs != nil && jobSpec.Refs.Org != "" && jobSpec.Refs.Repo != "" {
+		refs.Insert(fmt.Sprintf("%s.%s", jobSpec.Refs.Org, jobSpec.Refs.Repo))
+	}
+	for _, ref := range jobSpec.ExtraRefs {
+		if ref.Org != "" && ref.Repo != "" {
+			refs.Insert(fmt.Sprintf("%s.%s", ref.Org, ref.Repo))
+		}
+	}
+	var errs []error
+	check := func(ref, field string) {
+		if ref == "" || refs.Has(ref) {
+			return
+		}
+		errs = append(errs, fmt.Errorf("%s is built from ref %q, which is not checked out in this job (add it as an extra ref)", field, ref))
+	}
+	for i := range config.Images.Items {
+		check(config.Images.Items[i].Ref, fmt.Sprintf("images[%d] %q", i, config.Images.Items[i].To))
+	}
+	for ref := range config.InputConfiguration.BuildRootImages {
+		check(ref, "build_roots")
+	}
+	for i, commands := range config.BinaryBuildCommandsList {
+		check(commands.Ref, fmt.Sprintf("binary_build_commands_list[%d]", i))
+	}
+	for i, commands := range config.TestBinaryBuildCommandsList {
+		check(commands.Ref, fmt.Sprintf("test_binary_build_commands_list[%d]", i))
+	}
+	for i, commands := range config.RpmBuildCommandsList {
+		check(commands.Ref, fmt.Sprintf("rpm_build_commands_list[%d]", i))
+	}
+	return utilerrors.NewAggregate(errs)
+}
+
+// isInjectedTestSourceCheckout reports whether ref is the checkout-only ref for the
+// injected test's source repository, i.e. the one the job generator added (and
+// announced with --with-test-from-source-checkout). A ref that merely has no pull
+// requests, such as a component pinned at a branch or SHA, is not checkout-only and
+// must still be resolved as a configuration.
+func isInjectedTestSourceCheckout(ref prowapi.Refs, injectTest *api.MetadataWithTest, sourceCheckout bool) bool {
+	if injectTest == nil || !sourceCheckout || len(ref.Pulls) > 0 {
 		return false
 	}
 	return ref.Org == injectTest.Org && ref.Repo == injectTest.Repo && ref.BaseRef == injectTest.Branch
@@ -2432,11 +2477,11 @@ func isInjectedTestSourceCheckout(ref prowapi.Refs, injectTest *api.MetadataWith
 //
 // A test injected with --with-test-from may need its source repository checked out on
 // its own (see withInjectedSourceRef in pkg/controller/prpqr_reconciler) only so that
-// the project images carried over for that test can be built from it. Such a
-// checkout-only ref is left out of the metadata: the resolver fetches the injected
-// test's configuration itself, using the injected test's own metadata and variant, and
-// an entry matching that metadata here would instead be treated as the config the test
-// is already part of, skipping the injection entirely.
+// its build outputs have a checkout. When the job generator added such a ref it says so
+// with --with-test-from-source-checkout, and that ref is left out of the metadata: the
+// resolver fetches the injected test's configuration itself, using the injected test's
+// own metadata and variant, and an entry matching that metadata here would instead be
+// treated as the config the test is already part of, skipping the injection entirely.
 func (o *options) getResolverInfo(jobSpec *api.JobSpec, injectTest *api.MetadataWithTest) *api.Metadata {
 	allRefs := jobSpec.ExtraRefs
 	if jobSpec.Refs != nil {
@@ -2450,7 +2495,7 @@ func (o *options) getResolverInfo(jobSpec *api.JobSpec, injectTest *api.Metadata
 	included := 0
 	for i := range allRefs {
 		primaryRef := jobSpec.Refs != nil && i == 0
-		include[i] = primaryRef || !isInjectedTestSourceCheckout(allRefs[i], injectTest)
+		include[i] = primaryRef || !isInjectedTestSourceCheckout(allRefs[i], injectTest, o.injectTestSourceCheckout)
 		if include[i] {
 			included++
 		}

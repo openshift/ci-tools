@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -423,7 +424,7 @@ func TestGetResolverInfo(t *testing.T) {
 		// doing so would make the resolver treat it as the config the injected test is
 		// already part of, skip the injection and leave those images un-namespaced.
 		name: "checkout ref for the injected test's source is not resolved as a config",
-		opt:  &options{},
+		opt:  &options{injectTestSourceCheckout: true},
 		jobSpec: &api.JobSpec{
 			JobSpec: downwardapi.JobSpec{
 				Refs: &prowapi.Refs{
@@ -453,7 +454,7 @@ func TestGetResolverInfo(t *testing.T) {
 		// an ExtraRef. The PRs under test (which have Pulls) are resolved as configs; the
 		// injected test's checkout ref is not.
 		name: "extra refs only: PRs under test are resolved, the injected test's checkout is not",
-		opt:  &options{},
+		opt:  &options{injectTestSourceCheckout: true},
 		jobSpec: &api.JobSpec{
 			JobSpec: downwardapi.JobSpec{
 				ExtraRefs: []prowapi.Refs{{
@@ -477,6 +478,37 @@ func TestGetResolverInfo(t *testing.T) {
 			Repo:    "component",
 			Branch:  "main",
 			Variant: "",
+		},
+	}, {
+		// A PRPQR can pin a component at a branch/SHA without a pull request. Such a ref
+		// also has no Pulls, but it is an original input, not a checkout added for the
+		// injected test, so it must still be resolved (including its other images).
+		name: "pinned component without pulls is still resolved",
+		opt:  &options{},
+		jobSpec: &api.JobSpec{
+			JobSpec: downwardapi.JobSpec{
+				ExtraRefs: []prowapi.Refs{{
+					Org:     "org",
+					Repo:    "component",
+					BaseRef: "main",
+					Pulls:   []prowapi.Pull{{Number: 1}},
+				}, {
+					Org:     "org",
+					Repo:    "source",
+					BaseRef: "main",
+					BaseSHA: "deadbeef",
+				}},
+			},
+		},
+		injectTest: &api.MetadataWithTest{
+			Metadata: api.Metadata{Org: "org", Repo: "source", Branch: "main", Variant: "4.21"},
+			Test:     "e2e",
+		},
+		expected: &api.Metadata{
+			Org:     "org,org",
+			Repo:    "component,source",
+			Branch:  "main,main",
+			Variant: ",",
 		},
 	}, {
 		// A PR from the injected test's own repository is a ref to merge like any other,
@@ -2014,6 +2046,59 @@ func TestAdjustLeaseAcquireTimeout(t *testing.T) {
 			o.adjustLeaseAcquireTimeout()
 			if o.leaseAcquireTimeout != tc.expectedTimeout {
 				t.Errorf("expected lease acquire timeout %s, got %s", tc.expectedTimeout, o.leaseAcquireTimeout)
+			}
+		})
+	}
+}
+
+func TestValidateConfigRefs(t *testing.T) {
+	jobSpec := &api.JobSpec{JobSpec: downwardapi.JobSpec{
+		Refs: &prowapi.Refs{Org: "org", Repo: "component", BaseRef: "main"},
+		ExtraRefs: []prowapi.Refs{
+			{Org: "org", Repo: "source", BaseRef: "main"},
+		},
+	}}
+	for _, tc := range []struct {
+		name        string
+		config      *api.ReleaseBuildConfiguration
+		expectedErr string
+	}{
+		{
+			name:   "no ref-qualified builds",
+			config: &api.ReleaseBuildConfiguration{},
+		},
+		{
+			name: "every ref-qualified build has a checkout",
+			config: &api.ReleaseBuildConfiguration{
+				Images: api.ImageConfiguration{Items: []api.ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app-source", Ref: "org.source"},
+				}},
+				InputConfiguration: api.InputConfiguration{BuildRootImages: map[string]api.BuildRootImageConfiguration{
+					"org.source": {FromRepository: true},
+				}},
+				BinaryBuildCommandsList: []api.RefCommands{{Ref: "org.source", Commands: "make build"}},
+			},
+		},
+		{
+			name: "a build from a repository that is not checked out is rejected",
+			config: &api.ReleaseBuildConfiguration{
+				Images: api.ImageConfiguration{Items: []api.ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app-other", Ref: "org.other"},
+				}},
+			},
+			expectedErr: `images[0] "app-other" is built from ref "org.other", which is not checked out in this job`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateConfigRefs(tc.config, jobSpec)
+			if tc.expectedErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.expectedErr) {
+				t.Fatalf("expected error containing %q, got %v", tc.expectedErr, err)
 			}
 		})
 	}

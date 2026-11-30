@@ -1047,6 +1047,32 @@ func TestReleaseBuildConfiguration_validateTestStepDependencies(t *testing.T) {
 			},
 		},
 		{
+			name: "valid ref-qualified built-in dependencies",
+			config: api.ReleaseBuildConfiguration{
+				InputConfiguration: api.InputConfiguration{
+					BuildRootImages: map[string]api.BuildRootImageConfiguration{
+						"org.source": {FromRepository: true},
+					},
+				},
+				BinaryBuildCommandsList:     []api.RefCommands{{Ref: "org.source", Commands: "make build"}},
+				TestBinaryBuildCommandsList: []api.RefCommands{{Ref: "org.source", Commands: "make test-bin"}},
+				RpmBuildCommandsList:        []api.RefCommands{{Ref: "org.source", Commands: "make rpms"}},
+				Tests: []api.TestStepConfiguration{{
+					MultiStageTestConfigurationLiteral: &api.MultiStageTestConfigurationLiteral{
+						Test: []api.LiteralTestStep{{
+							Dependencies: []api.StepDependency{
+								{Name: "pipeline:src-org.source"},
+								{Name: "pipeline:root-org.source"},
+								{Name: "pipeline:bin-org.source"},
+								{Name: "pipeline:test-bin-org.source"},
+								{Name: "pipeline:rpms-org.source"},
+							},
+						}},
+					},
+				}},
+			},
+		},
+		{
 			name: "overridden dependencies",
 			config: api.ReleaseBuildConfiguration{
 				Tests: []api.TestStepConfiguration{

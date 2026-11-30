@@ -259,7 +259,7 @@ func TestWithPresubmitFrom(t *testing.T) {
 				},
 				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
 					{
-						To: "vcf-migration-operator-openshift.vcf-migration-operator", Ref: "openshift.vcf-migration-operator",
+						To: "vcf-migration-operator-openshift.vcf-migration-operator", Ref: "openshift.vcf-migration-operator", PipelineOnly: true,
 						ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"},
 					},
 				}},
@@ -297,8 +297,8 @@ func TestWithPresubmitFrom(t *testing.T) {
 			expected: &ReleaseBuildConfiguration{
 				Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"},
 				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
-					{To: "helper-org.source", Ref: "org.source", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "helper.Dockerfile"}},
-					{To: "app-org.source", Ref: "org.source", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{
+					{To: "helper-org.source", Ref: "org.source", PipelineOnly: true, ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "helper.Dockerfile"}},
+					{To: "app-org.source", Ref: "org.source", PipelineOnly: true, ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{
 						DockerfilePath: "app.Dockerfile",
 						Inputs:         map[string]ImageBuildInputs{"helper-org.source": {Paths: []ImageSourcePath{{SourcePath: "/output/tool", DestinationDir: "."}}}},
 					}},
@@ -330,7 +330,7 @@ func TestWithPresubmitFrom(t *testing.T) {
 			expected: &ReleaseBuildConfiguration{
 				Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"},
 				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
-					{To: "app-org.source", Ref: "org.source", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+					{To: "app-org.source", Ref: "org.source", PipelineOnly: true, ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
 				}},
 				Tests: []TestStepConfiguration{{
 					As: "e2e",
@@ -361,7 +361,7 @@ func TestWithPresubmitFrom(t *testing.T) {
 				Metadata:                Metadata{Org: "org", Repo: "component", Branch: "main"},
 				BinaryBuildCommandsList: []RefCommands{{Ref: "org.source", Commands: "make build"}},
 				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
-					{To: "app-org.source", From: "bin-org.source", Ref: "org.source", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+					{To: "app-org.source", From: "bin-org.source", Ref: "org.source", PipelineOnly: true, ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
 				}},
 				Tests: []TestStepConfiguration{{
 					As: "e2e",
@@ -392,7 +392,7 @@ func TestWithPresubmitFrom(t *testing.T) {
 				Metadata:           Metadata{Org: "org", Repo: "component", Branch: "main"},
 				InputConfiguration: InputConfiguration{BaseImages: map[string]ImageStreamTagReference{"base": {Namespace: "ns", Name: "base", Tag: "latest"}}},
 				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
-					{To: "app-org.source", From: "base", Ref: "org.source", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+					{To: "app-org.source", From: "base", Ref: "org.source", PipelineOnly: true, ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
 				}},
 				Tests: []TestStepConfiguration{{
 					As: "e2e",
@@ -429,7 +429,7 @@ func TestWithPresubmitFrom(t *testing.T) {
 					},
 				},
 				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
-					{To: "app-org.source", Ref: "org.source", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+					{To: "app-org.source", Ref: "org.source", PipelineOnly: true, ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
 				}},
 				Tests: []TestStepConfiguration{{
 					As: "e2e",
@@ -480,7 +480,7 @@ func TestWithPresubmitFrom(t *testing.T) {
 			expected: &ReleaseBuildConfiguration{
 				Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"},
 				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
-					{To: "app-org.source", Ref: "org.source", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+					{To: "app-org.source", Ref: "org.source", PipelineOnly: true, ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
 				}},
 				Tests: []TestStepConfiguration{{
 					As: "e2e",
@@ -515,7 +515,7 @@ func TestWithPresubmitFrom(t *testing.T) {
 			expected: &ReleaseBuildConfiguration{
 				Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"},
 				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
-					{To: "app-org.source", Ref: "org.source", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+					{To: "app-org.source", Ref: "org.source", PipelineOnly: true, ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
 				}},
 				Tests: []TestStepConfiguration{{
 					As: "e2e",
@@ -589,6 +589,208 @@ func TestWithPresubmitFrom(t *testing.T) {
 					As: "e2e",
 					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
 						Test: []LiteralTestStep{{As: "run", From: "pipeline:bin-org.source", Commands: "true"}},
+					},
+				}},
+			},
+		},
+		{
+			name: "an unrelated unresolvable test in the source does not break injection",
+			base: &ReleaseBuildConfiguration{Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"}},
+			source: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "source", Branch: "main"},
+				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+				}},
+				Tests: []TestStepConfiguration{{
+					As:                          "e2e",
+					MultiStageTestConfiguration: &MultiStageTestConfiguration{Workflow: pointer.StringPtr("example-e2e")},
+				}, {
+					As:                          "broken",
+					MultiStageTestConfiguration: &MultiStageTestConfiguration{Workflow: pointer.StringPtr("missing-workflow")},
+				}},
+			},
+			test: "e2e",
+			resolve: func(config ReleaseBuildConfiguration) (ReleaseBuildConfiguration, error) {
+				if len(config.Tests) != 1 || config.Tests[0].As != "e2e" {
+					return ReleaseBuildConfiguration{}, errors.New("resolver was given tests other than the selected one")
+				}
+				config.Tests[0].MultiStageTestConfiguration = nil
+				config.Tests[0].MultiStageTestConfigurationLiteral = &MultiStageTestConfigurationLiteral{
+					Test: []LiteralTestStep{{As: "run", Dependencies: []StepDependency{{Env: "APP", Name: "pipeline:app"}}}},
+				}
+				return config, nil
+			},
+			expected: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"},
+				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app-org.source", Ref: "org.source", PipelineOnly: true, ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+				}},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", Dependencies: []StepDependency{{Env: "APP", Name: "pipeline:app-org.source"}}}},
+					},
+				}},
+			},
+		},
+		{
+			name: "a carried image already built by the merged configuration is reused",
+			base: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"},
+				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app-org.source", Ref: "org.source", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+				}},
+			},
+			source: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "source", Branch: "main"},
+				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+				}},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", Dependencies: []StepDependency{{Env: "APP", Name: "pipeline:app"}}}},
+					},
+				}},
+			},
+			test: "e2e",
+			expected: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"},
+				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app-org.source", Ref: "org.source", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+				}},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", Dependencies: []StepDependency{{Env: "APP", Name: "pipeline:app-org.source"}}}},
+					},
+				}},
+			},
+		},
+		{
+			name: "a conflicting definition for an already-built image is rejected",
+			base: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"},
+				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app-org.source", Ref: "org.source", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "other.Dockerfile"}},
+				}},
+			},
+			source: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "source", Branch: "main"},
+				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+				}},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", Dependencies: []StepDependency{{Env: "APP", Name: "pipeline:app"}}}},
+					},
+				}},
+			},
+			test:          "e2e",
+			expectedError: errors.New(`failed to inject test "e2e": image "app-org.source" is already built by the merged configuration with a different definition`),
+		},
+		{
+			name: "an imported base image alias named bin is not treated as built binaries",
+			base: &ReleaseBuildConfiguration{Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"}},
+			source: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "source", Branch: "main"},
+				InputConfiguration: InputConfiguration{
+					BaseImages: map[string]ImageStreamTagReference{"bin": {Namespace: "ns", Name: "bin", Tag: "latest"}},
+				},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", From: "bin", Commands: "true"}},
+					},
+				}},
+			},
+			test: "e2e",
+			expected: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"},
+				InputConfiguration: InputConfiguration{
+					BaseImages: map[string]ImageStreamTagReference{"bin": {Namespace: "ns", Name: "bin", Tag: "latest"}},
+				},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", From: "bin", Commands: "true"}},
+					},
+				}},
+			},
+		},
+		{
+			name: "a carried image built from rpms carries the RPM build configuration",
+			base: &ReleaseBuildConfiguration{Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"}},
+			source: &ReleaseBuildConfiguration{
+				Metadata:           Metadata{Org: "org", Repo: "source", Branch: "main"},
+				RpmBuildCommands:   "make rpms",
+				RpmBuildLocation:   "_output/local/releases/rpms/",
+				InputConfiguration: InputConfiguration{BuildRootImage: &BuildRootImageConfiguration{FromRepository: true}},
+				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app", From: "rpms", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+				}},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", Dependencies: []StepDependency{{Env: "APP", Name: "pipeline:app"}}}},
+					},
+				}},
+			},
+			test: "e2e",
+			expected: &ReleaseBuildConfiguration{
+				Metadata:             Metadata{Org: "org", Repo: "component", Branch: "main"},
+				RpmBuildCommandsList: []RefCommands{{Ref: "org.source", Commands: "make rpms"}},
+				RpmBuildLocationList: []RefLocation{{Ref: "org.source", Location: "_output/local/releases/rpms/"}},
+				InputConfiguration: InputConfiguration{
+					BuildRootImages: map[string]BuildRootImageConfiguration{"org.source": {FromRepository: true}},
+				},
+				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app-org.source", From: "rpms-org.source", Ref: "org.source", PipelineOnly: true, ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+				}},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", Dependencies: []StepDependency{{Env: "APP", Name: "pipeline:app-org.source"}}}},
+					},
+				}},
+			},
+		},
+		{
+			name: "a carried image built from an external image alias carries the import",
+			base: &ReleaseBuildConfiguration{Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"}},
+			source: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "source", Branch: "main"},
+				InputConfiguration: InputConfiguration{
+					ExternalImages: map[string]ExternalImage{
+						"toolset": {Registry: "quay.io", ImageStreamTagReference: ImageStreamTagReference{Name: "toolset", Tag: "latest"}},
+					},
+				},
+				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app", From: "toolset", ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+				}},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", Dependencies: []StepDependency{{Env: "APP", Name: "pipeline:app"}}}},
+					},
+				}},
+			},
+			test: "e2e",
+			expected: &ReleaseBuildConfiguration{
+				Metadata: Metadata{Org: "org", Repo: "component", Branch: "main"},
+				InputConfiguration: InputConfiguration{
+					ExternalImages: map[string]ExternalImage{
+						"toolset": {Registry: "quay.io", ImageStreamTagReference: ImageStreamTagReference{Name: "toolset", Tag: "latest"}},
+					},
+				},
+				Images: ImageConfiguration{Items: []ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app-org.source", From: "toolset", Ref: "org.source", PipelineOnly: true, ProjectDirectoryImageBuildInputs: ProjectDirectoryImageBuildInputs{DockerfilePath: "Dockerfile"}},
+				}},
+				Tests: []TestStepConfiguration{{
+					As: "e2e",
+					MultiStageTestConfigurationLiteral: &MultiStageTestConfigurationLiteral{
+						Test: []LiteralTestStep{{As: "run", Dependencies: []StepDependency{{Env: "APP", Name: "pipeline:app-org.source"}}}},
 					},
 				}},
 			},

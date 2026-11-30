@@ -2709,3 +2709,51 @@ func TestProcessDetectedBaseImages(t *testing.T) {
 		})
 	}
 }
+
+func TestFromConfigStaticPipelineOnlyImage(t *testing.T) {
+	config := &api.ReleaseBuildConfiguration{Images: api.ImageConfiguration{Items: []api.ProjectDirectoryImageBuildStepConfiguration{
+		{To: "app-ref", Ref: "org.source", PipelineOnly: true},
+		{To: "app"},
+	}}}
+	var builds, outputs []string
+	for _, step := range FromConfigStatic(config).Steps {
+		if build := step.ProjectDirectoryImageBuildStepConfiguration; build != nil {
+			builds = append(builds, string(build.To))
+		}
+		if output := step.OutputImageTagStepConfiguration; output != nil {
+			outputs = append(outputs, string(output.From))
+		}
+	}
+	if diff := cmp.Diff([]string{"app-ref", "app"}, builds); diff != "" {
+		t.Errorf("built images differ from expected:\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"app"}, outputs); diff != "" {
+		t.Errorf("output images differ from expected:\n%s", diff)
+	}
+}
+
+func TestStepsForStepImagesIncludesObservers(t *testing.T) {
+	client := loggingclient.New(fakectrlruntimeclient.NewClientBuilder().Build(), nil)
+	jobSpec := &api.JobSpec{}
+	test := &api.MultiStageTestConfigurationLiteral{
+		Test: []api.LiteralTestStep{{
+			As:        "run",
+			FromImage: &api.ImageStreamTagReference{Namespace: "ns", Name: "image", Tag: "tag"},
+		}},
+		Observers: []api.Observer{{
+			Name:      "watch",
+			FromImage: &api.ImageStreamTagReference{Namespace: "ns", Name: "observer-image", Tag: "tag"},
+		}},
+	}
+	var imageConfigs []*api.InputImageTagStepConfiguration
+	stepsForStepImages(client, jobSpec, inputImageSet{}, test, &imageConfigs)
+
+	var tags []string
+	for _, config := range imageConfigs {
+		tags = append(tags, string(config.To))
+	}
+	sort.Strings(tags)
+	if diff := cmp.Diff([]string{"ns-image-tag", "ns-observer-image-tag"}, tags); diff != "" {
+		t.Errorf("imported images differ from expected:\n%s", diff)
+	}
+}

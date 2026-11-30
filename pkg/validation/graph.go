@@ -83,8 +83,12 @@ func IsValidGraphConfiguration(rawSteps []api.StepConfiguration) error {
 				}
 			}
 		} else if c := s.ProjectDirectoryImageBuildInputs; c != nil {
-			addName(string(api.PipelineImageStreamTagReferenceRoot))
-			pipelineImages[api.PipelineImageStreamTagReferenceRoot] = sets.Empty{}
+			root := string(api.PipelineImageStreamTagReferenceRoot)
+			if c.Ref != "" {
+				root = fmt.Sprintf("%s-%s", root, c.Ref)
+			}
+			addName(root)
+			pipelineImages[api.PipelineImageStreamTagReference(root)] = sets.Empty{}
 		}
 	}
 	for _, t := range containerTests {

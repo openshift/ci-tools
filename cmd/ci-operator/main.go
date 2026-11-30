@@ -2413,39 +2413,70 @@ func resolveGCSCredentialsSecret(jobSpec *api.JobSpec) string {
 	return api.GCSUploadCredentialsSecret
 }
 
+// isInjectedTestSourceCheckout reports whether ref exists only so that the source
+// repository of a test injected with --with-test-from is checked out, i.e. whether it
+// was added by withInjectedSourceRef in pkg/controller/prpqr_reconciler. Those refs
+// carry no pull requests, so they cannot be confused with a PR under test.
+func isInjectedTestSourceCheckout(ref prowapi.Refs, injectTest *api.MetadataWithTest) bool {
+	if injectTest == nil || len(ref.Pulls) > 0 {
+		return false
+	}
+	return ref.Org == injectTest.Org && ref.Repo == injectTest.Repo && ref.BaseRef == injectTest.Branch
+}
+
 // getResolverInfo builds the comma-separated org/repo/branch/variant lists that
 // identify, for every checked-out ref, which ci-operator configuration the resolver
-// should fetch and merge (see server.ResolveAndMergeConfigsAndInjectTest). variantFor
-// decides which variant a given ref's configuration should be fetched under: the
-// primary ref (the subject of the job) uses the globally configured --variant, the
-// injected test's own source ref (if one of the refs is it) uses the injected test's
-// own variant, since it may differ from the job's, and every other ref (e.g. other PRs
-// under test in a multi-PR job) has none.
+// should fetch and merge (see server.ResolveAndMergeConfigsAndInjectTest). The primary
+// ref (the subject of the job) uses the globally configured --variant; every other ref
+// (e.g. other PRs under test in a multi-PR job) has none.
+//
+// A test injected with --with-test-from may need its source repository checked out on
+// its own (see withInjectedSourceRef in pkg/controller/prpqr_reconciler) only so that
+// the project images carried over for that test can be built from it. Such a
+// checkout-only ref is left out of the metadata: the resolver fetches the injected
+// test's configuration itself, using the injected test's own metadata and variant, and
+// an entry matching that metadata here would instead be treated as the config the test
+// is already part of, skipping the injection entirely.
 func (o *options) getResolverInfo(jobSpec *api.JobSpec, injectTest *api.MetadataWithTest) *api.Metadata {
 	allRefs := jobSpec.ExtraRefs
 	if jobSpec.Refs != nil {
 		allRefs = append([]prowapi.Refs{*jobSpec.Refs}, allRefs...)
 	}
 
-	variantFor := func(i int, ref prowapi.Refs) string {
-		if i == 0 {
-			return o.variant
+	// Never drop the primary ref, and keep every ref if excluding the injected
+	// test's checkout would leave nothing to resolve (e.g. a job that only checks
+	// out the injected test's own repository).
+	include := make([]bool, len(allRefs))
+	included := 0
+	for i := range allRefs {
+		primaryRef := jobSpec.Refs != nil && i == 0
+		include[i] = primaryRef || !isInjectedTestSourceCheckout(allRefs[i], injectTest)
+		if include[i] {
+			included++
 		}
-		if injectTest != nil && ref.Org == injectTest.Org && ref.Repo == injectTest.Repo && ref.BaseRef == injectTest.Branch {
-			return injectTest.Variant
+	}
+	if included == 0 {
+		for i := range include {
+			include[i] = true
 		}
-		return ""
 	}
 
 	info := &api.Metadata{}
 	var orgs, repos, branches, variants []string
 	// identify org, repo, branch, and variant from the refs object
 	for i, ref := range allRefs {
+		if !include[i] {
+			continue
+		}
 		if ref.Org != "" && ref.Repo != "" && ref.BaseRef != "" {
 			orgs = append(orgs, ref.Org)
 			repos = append(repos, ref.Repo)
 			branches = append(branches, ref.BaseRef)
-			variants = append(variants, variantFor(i, ref))
+			variant := ""
+			if i == 0 {
+				variant = o.variant
+			}
+			variants = append(variants, variant)
 		}
 	}
 	info.Org = strings.Join(orgs, ",")

@@ -418,11 +418,11 @@ func TestGetResolverInfo(t *testing.T) {
 	}, {
 		// Regression test: an extra ref added to check out the source repository of a test
 		// injected via --with-test-from (see withInjectedSourceRef in
-		// pkg/controller/prpqr_reconciler) must resolve its own configuration using its own
-		// variant, which may differ from the job's. Before this fix, every ref but the first
-		// always resolved with an empty variant, so a source config that only exists under a
-		// non-empty variant could never be found.
-		name: "extra ref is the injected test's own source: resolves under its own variant",
+		// pkg/controller/prpqr_reconciler) exists only so the carried-over images have a
+		// checkout to build from. It must not be resolved as a configuration to merge:
+		// doing so would make the resolver treat it as the config the injected test is
+		// already part of, skip the injection and leave those images un-namespaced.
+		name: "checkout ref for the injected test's source is not resolved as a config",
 		opt:  &options{},
 		jobSpec: &api.JobSpec{
 			JobSpec: downwardapi.JobSpec{
@@ -443,10 +443,94 @@ func TestGetResolverInfo(t *testing.T) {
 			Test:     "e2e",
 		},
 		expected: &api.Metadata{
+			Org:     "org",
+			Repo:    "component",
+			Branch:  "main",
+			Variant: "",
+		},
+	}, {
+		// The /payload-job-with-prs shape: a periodic has no Refs, so every code ref is
+		// an ExtraRef. The PRs under test (which have Pulls) are resolved as configs; the
+		// injected test's checkout ref is not.
+		name: "extra refs only: PRs under test are resolved, the injected test's checkout is not",
+		opt:  &options{},
+		jobSpec: &api.JobSpec{
+			JobSpec: downwardapi.JobSpec{
+				ExtraRefs: []prowapi.Refs{{
+					Org:     "org",
+					Repo:    "component",
+					BaseRef: "main",
+					Pulls:   []prowapi.Pull{{Number: 1}},
+				}, {
+					Org:     "org",
+					Repo:    "source",
+					BaseRef: "main",
+				}},
+			},
+		},
+		injectTest: &api.MetadataWithTest{
+			Metadata: api.Metadata{Org: "org", Repo: "source", Branch: "main", Variant: "4.21"},
+			Test:     "e2e",
+		},
+		expected: &api.Metadata{
+			Org:     "org",
+			Repo:    "component",
+			Branch:  "main",
+			Variant: "",
+		},
+	}, {
+		// A PR from the injected test's own repository is a ref to merge like any other,
+		// so it stays in the metadata.
+		name: "PR from the injected test's own source repo is still resolved",
+		opt:  &options{},
+		jobSpec: &api.JobSpec{
+			JobSpec: downwardapi.JobSpec{
+				ExtraRefs: []prowapi.Refs{{
+					Org:     "org",
+					Repo:    "component",
+					BaseRef: "main",
+					Pulls:   []prowapi.Pull{{Number: 1}},
+				}, {
+					Org:     "org",
+					Repo:    "source",
+					BaseRef: "main",
+					Pulls:   []prowapi.Pull{{Number: 2}},
+				}},
+			},
+		},
+		injectTest: &api.MetadataWithTest{
+			Metadata: api.Metadata{Org: "org", Repo: "source", Branch: "main", Variant: "4.21"},
+			Test:     "e2e",
+		},
+		expected: &api.Metadata{
 			Org:     "org,org",
 			Repo:    "component,source",
 			Branch:  "main,main",
-			Variant: ",4.21",
+			Variant: ",",
+		},
+	}, {
+		// When the injected test's repository is the only ref, it is the config to
+		// resolve, not a checkout-only ref to drop.
+		name: "injected test's source as the only ref is kept",
+		opt:  &options{variant: "4.21"},
+		jobSpec: &api.JobSpec{
+			JobSpec: downwardapi.JobSpec{
+				ExtraRefs: []prowapi.Refs{{
+					Org:     "org",
+					Repo:    "source",
+					BaseRef: "main",
+				}},
+			},
+		},
+		injectTest: &api.MetadataWithTest{
+			Metadata: api.Metadata{Org: "org", Repo: "source", Branch: "main", Variant: "4.21"},
+			Test:     "e2e",
+		},
+		expected: &api.Metadata{
+			Org:     "org",
+			Repo:    "source",
+			Branch:  "main",
+			Variant: "4.21",
 		},
 	}}
 	for _, testCase := range testCases {

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 
@@ -22,6 +24,109 @@ func activeOverride(id string, kind dispatcherv1.OverrideKind, cluster string, c
 		CreatedBy: "U1", SourceChannelID: "C1", Reason: "incident", RequiredApprovals: 1,
 		Approvals: []dispatcherv1.DispatchApproval{{UserID: "U1", At: metav1.NewTime(now)}}, IdempotencyKey: id,
 	})
+}
+
+func TestCompileSnapshot(t *testing.T) {
+	now := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
+	reducedCapacity := int32(50)
+	for _, tc := range []struct {
+		name         string
+		input        CompileInput
+		wantClusters map[string]string
+		wantImpact   CompileSummary
+	}{
+		{
+			name: "drain colocates moved group and places empty groups independently",
+			input: CompileInput{
+				Baseline: map[string]ProwJobData{
+					"batch-a":  {Cluster: "source", Demand: 10, Group: "batch.yaml"},
+					"batch-b":  {Cluster: "source", Demand: 10, Group: "batch.yaml"},
+					"empty-a":  {Cluster: "source", Demand: 11},
+					"empty-b":  {Cluster: "source", Demand: 11},
+					"resident": {Cluster: "target-b", Demand: 1},
+				},
+				Inventory: ClusterMap{
+					"source":   {Provider: "aws", Capacity: 100},
+					"target-a": {Provider: "aws", Capacity: 100},
+					"target-b": {Provider: "aws", Capacity: 100},
+				},
+				Overrides: []dispatcherv1.DispatchOverride{activeOverride("test", dispatcherv1.OverrideKindDrain, "source", nil, "", now)},
+			},
+			wantClusters: map[string]string{"batch-a": "target-a", "batch-b": "target-a", "empty-a": "target-a", "empty-b": "target-b", "resident": "target-b"},
+			wantImpact: CompileSummary{
+				AffectedJobs: 4, AffectedGroups: 3, AffectedDemand: 42, MovableJobs: 4, MovableDemand: 42,
+				MovedJobs: 4, MovedDemand: 42, Destinations: map[string]float64{"target-a": 31, "target-b": 11},
+			},
+		},
+		{
+			name: "capacity reduction colocates only the selected jobs from the source and scope",
+			input: CompileInput{
+				Baseline: map[string]ProwJobData{
+					"batch-a":   {Cluster: "source", Demand: 10, Group: "batch.yaml", Capabilities: []string{"gpu"}},
+					"batch-b":   {Cluster: "source", Demand: 10, Group: "batch.yaml", Capabilities: []string{"gpu"}},
+					"batch-c":   {Cluster: "source", Demand: 10, Group: "batch.yaml", Capabilities: []string{"gpu"}},
+					"out-scope": {Cluster: "source", Demand: 1, Group: "batch.yaml"},
+					"resident":  {Cluster: "target-b", Demand: 1, Group: "batch.yaml", Capabilities: []string{"gpu"}},
+				},
+				Inventory: ClusterMap{
+					"source":   {Provider: "aws", Capacity: 100, Capabilities: []string{"gpu"}},
+					"target-a": {Provider: "aws", Capacity: 100, Capabilities: []string{"gpu"}},
+					"target-b": {Provider: "aws", Capacity: 100, Capabilities: []string{"gpu"}},
+				},
+				Overrides: []dispatcherv1.DispatchOverride{activeOverride("test", dispatcherv1.OverrideKindCapacity, "source", &reducedCapacity, "gpu", now)},
+			},
+			wantClusters: map[string]string{"batch-a": "target-a", "batch-b": "target-a", "batch-c": "source", "out-scope": "source", "resident": "target-b"},
+			wantImpact: CompileSummary{
+				AffectedJobs: 3, AffectedGroups: 1, AffectedDemand: 30, MovableJobs: 3, MovableDemand: 30,
+				MovedJobs: 2, MovedDemand: 20, Destinations: map[string]float64{"target-a": 20},
+			},
+		},
+		{
+			name: "drain falls back to job placement when the group has no shared eligible destination",
+			input: CompileInput{
+				Baseline: map[string]ProwJobData{
+					"arm-job": {Cluster: "source", Demand: 2, Group: "batch.yaml", Capabilities: []string{"arm"}},
+					"gpu-job": {Cluster: "source", Demand: 3, Group: "batch.yaml", Capabilities: []string{"gpu"}},
+				},
+				Inventory: ClusterMap{
+					"source":  {Provider: "aws", Capacity: 100, Capabilities: []string{"arm", "gpu"}},
+					"arm":     {Provider: "aws", Capacity: 100, Capabilities: []string{"arm"}},
+					"gpu":     {Provider: "aws", Capacity: 100, Capabilities: []string{"gpu"}},
+					"blocked": {Provider: "aws", Capacity: 100, Capabilities: []string{"arm", "gpu"}},
+					"foreign": {Provider: "gcp", Capacity: 100, Capabilities: []string{"arm", "gpu"}},
+					"zero":    {Provider: "aws", Capacity: 0, Capabilities: []string{"arm", "gpu"}},
+				},
+				Blocked:   sets.New("blocked"),
+				Overrides: []dispatcherv1.DispatchOverride{activeOverride("test", dispatcherv1.OverrideKindDrain, "source", nil, "", now)},
+			},
+			wantClusters: map[string]string{"arm-job": "arm", "gpu-job": "gpu"},
+			wantImpact: CompileSummary{
+				AffectedJobs: 2, AffectedGroups: 1, AffectedDemand: 5, MovableJobs: 2, MovableDemand: 5,
+				MovedJobs: 2, MovedDemand: 5, Destinations: map[string]float64{"arm": 2, "gpu": 3},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := tc.input
+			input.Now = now
+			snapshot, summary, err := CompileSnapshot(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clusters := make(map[string]string, len(snapshot.Assignments))
+			for name, assignment := range snapshot.Assignments {
+				clusters[name] = assignment.Cluster
+			}
+			if diff := cmp.Diff(tc.wantClusters, clusters); diff != "" {
+				t.Errorf("unexpected clusters (-want +got):\n%s", diff)
+			}
+			wantSummary := tc.wantImpact
+			wantSummary.ByOverride = map[string]CompileSummary{"test": tc.wantImpact}
+			if diff := cmp.Diff(wantSummary, summary); diff != "" {
+				t.Errorf("unexpected summary (-want +got):\n%s", diff)
+			}
+		})
+	}
 }
 
 func TestCompileSnapshotCapacityMovesOnlyNeededDemand(t *testing.T) {

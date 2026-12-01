@@ -25,7 +25,7 @@ const (
 	// SnapshotFormatVersion is the persisted snapshot schema version.
 	SnapshotFormatVersion = 1
 	// SnapshotCompilerVersion identifies placement semantics included in the input digest.
-	SnapshotCompilerVersion = "dispatcher-future-v1"
+	SnapshotCompilerVersion = "dispatcher-future-v2"
 )
 
 // SnapshotAssignment is one immutable scheduling decision in a PolicySnapshot.
@@ -256,7 +256,7 @@ func jobHasCapability(job ProwJobData, capability string) bool {
 }
 
 func eligibleDestination(job ProwJobData, source string, candidate string, inventory ClusterMap, capacities map[string]int, blocked sets.Set[string]) bool {
-	if candidate == source || blocked.Has(candidate) || capacities[candidate] <= 0 {
+	if candidate == "" || candidate == source || blocked.Has(candidate) || capacities[candidate] <= 0 {
 		return false
 	}
 	sourceInfo, sourceExists := inventory[source]
@@ -275,20 +275,24 @@ func placementTieBreak(job, cluster string) uint64 {
 	return h.Sum64()
 }
 
-func chooseDestination(jobName string, job ProwJobData, source string, inventory ClusterMap, capacities map[string]int, blocked sets.Set[string], loads map[string]float64) string {
-	clusters := make([]string, 0, len(inventory))
+// eligibleDestinations collects the clusters a job can move to from its baseline cluster.
+func eligibleDestinations(job ProwJobData, inventory ClusterMap, capacities map[string]int, blocked sets.Set[string]) sets.Set[string] {
+	destinations := sets.New[string]()
 	for cluster := range inventory {
-		clusters = append(clusters, cluster)
+		if eligibleDestination(job, job.Cluster, cluster, inventory, capacities, blocked) {
+			destinations.Insert(cluster)
+		}
 	}
-	sort.Strings(clusters)
+	return destinations
+}
+
+// chooseDestination ranks eligible clusters by projected load per unit of capacity.
+func chooseDestination(jobName string, demand float64, destinations sets.Set[string], capacities map[string]int, loads map[string]float64) string {
 	selected := ""
 	minScore := 0.0
 	var minTie uint64
-	for _, candidate := range clusters {
-		if !eligibleDestination(job, source, candidate, inventory, capacities, blocked) {
-			continue
-		}
-		score := (loads[candidate] + effectiveDemand(job.Demand)) / float64(capacities[candidate])
+	for _, candidate := range sets.List(destinations) {
+		score := (loads[candidate] + demand) / float64(capacities[candidate])
 		tie := placementTieBreak(jobName, candidate)
 		if selected == "" || score < minScore || score == minScore && (tie < minTie || tie == minTie && candidate < selected) {
 			selected, minScore, minTie = candidate, score, tie
@@ -448,6 +452,15 @@ func CompileSnapshot(input CompileInput) (*PolicySnapshot, CompileSummary, error
 
 	summary := CompileSummary{Destinations: make(map[string]float64), ByOverride: make(map[string]CompileSummary)}
 	affectedGroups := sets.New[string]()
+	type overrideMove struct {
+		jobName      string
+		destinations sets.Set[string]
+	}
+	type overridePlacement struct {
+		destinations sets.Set[string]
+		demand       float64
+		chosen       string
+	}
 	for i := range active {
 		override := &active[i]
 		overrideSummary := CompileSummary{Destinations: make(map[string]float64)}
@@ -462,6 +475,10 @@ func CompileSnapshot(input CompileInput) (*PolicySnapshot, CompileSummary, error
 		if override.Spec.Kind == dispatcherv1.OverrideKindCapacity {
 			targetLoad = targetLoadForCapacity(override, baseline, inventory, capacities)
 		}
+		// Select moves in demand order before grouping them so colocation leaves the
+		// capacity target and the jobs selected to meet it intact.
+		var moves []overrideMove
+		groups := make(map[string]*overridePlacement)
 		for _, jobName := range jobs {
 			job := baseline[jobName]
 			demand := effectiveDemand(job.Demand)
@@ -475,20 +492,8 @@ func CompileSnapshot(input CompileInput) (*PolicySnapshot, CompileSummary, error
 			overrideAffectedGroups.Insert(group)
 			summary.AffectedDemand += demand
 			overrideSummary.AffectedDemand += demand
-			candidateCapacities := capacities
-			if override.Spec.Scope.Capability != "" {
-				candidateCapacities = make(map[string]int, len(capacities))
-				for cluster, capacity := range capacities {
-					candidateCapacities[cluster] = capacity
-				}
-				if override.Spec.Kind == dispatcherv1.OverrideKindDrain {
-					candidateCapacities[override.Spec.Cluster] = 0
-				} else {
-					candidateCapacities[override.Spec.Cluster] = int(*override.Spec.Capacity)
-				}
-			}
-			destination := chooseDestination(jobName, job, override.Spec.Cluster, inventory, candidateCapacities, blocked, loads)
-			if destination == "" {
+			destinations := eligibleDestinations(job, inventory, capacities, blocked)
+			if len(destinations) == 0 {
 				summary.ImmovableJobs = append(summary.ImmovableJobs, jobName)
 				overrideSummary.ImmovableJobs = append(overrideSummary.ImmovableJobs, jobName)
 				overrideImmovableJobs++
@@ -505,15 +510,37 @@ func CompileSnapshot(input CompileInput) (*PolicySnapshot, CompileSummary, error
 				math.Abs(sourceAffectedLoad-targetLoad) <= math.Abs(sourceAffectedLoad-demand-targetLoad) {
 				continue
 			}
+			sourceAffectedLoad -= demand
+			moves = append(moves, overrideMove{jobName: jobName, destinations: destinations})
+			if job.Group != "" {
+				if placement := groups[job.Group]; placement != nil {
+					placement.destinations = placement.destinations.Intersection(destinations)
+					placement.demand += demand
+					continue
+				}
+				groups[job.Group] = &overridePlacement{destinations: destinations, demand: demand}
+			}
+		}
+		for _, move := range moves {
+			jobName := move.jobName
 			assignment := assignments[jobName]
+			demand := assignment.Demand
+			placement := &overridePlacement{destinations: move.destinations, demand: demand}
+			if group := groups[baseline[jobName].Group]; group != nil && len(group.destinations) > 0 {
+				placement = group
+			}
+			if placement.chosen == "" {
+				placement.chosen = chooseDestination(jobName, placement.demand, placement.destinations, capacities, loads)
+				// Later placements must see the full load committed to this destination.
+				loads[placement.chosen] += placement.demand
+			}
+			destination := placement.chosen
 			assignment.Cluster = destination
 			assignment.OverrideID = override.Spec.ID
 			assignment.ValidUntil = override.Spec.ExpiresAt.Time.UTC()
 			assignment.Explanation = fmt.Sprintf("%s override %s moved workload from %s", strings.ToLower(string(override.Spec.Kind)), override.Spec.ID, override.Spec.Cluster)
 			assignments[jobName] = assignment
 			loads[override.Spec.Cluster] -= demand
-			loads[destination] += demand
-			sourceAffectedLoad -= demand
 			summary.MovedJobs++
 			summary.MovedDemand += demand
 			summary.Destinations[destination] += demand

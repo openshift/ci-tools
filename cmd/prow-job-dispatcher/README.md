@@ -33,6 +33,11 @@ We can use [run-prow-job-dispatcher.sh](../../hack/run-prow-job-dispatcher.sh) t
 at the current time. A nonzero value shifts the end of that window into the past.
 Nonempty demand results are cached for up to 24 hours.
 
+Runtime drains and capacity reductions try to move jobs from the same job-config
+file and source cluster to a common eligible destination. If the selected jobs
+have no common destination, each job is placed using its own eligibility. A
+capacity reduction only relocates the jobs selected to meet its load target.
+
 ## Observation API
 
 Enable the separate TLS listener with `--observation-api-listen-address=:8443`.

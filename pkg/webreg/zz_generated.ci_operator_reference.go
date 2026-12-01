@@ -238,6 +238,10 @@ const ciOperatorReferenceYaml = "# The list of base images describe\n" +
 	"          # promoted unless explicitly targeted. Use for builds which\n" +
 	"          # are invoked only when testing certain parts of the repo.\n" +
 	"          optional: true\n" +
+	"          # PipelineOnly means this build only produces a pipeline image and is not tagged\n" +
+	"          # into the stable stream or promoted. It is set for images carried over when a test\n" +
+	"          # is injected from another configuration, whose build only has to satisfy that test.\n" +
+	"          pipeline_only: true\n" +
 	"          # Ref is an optional string linking to the extra_ref in \"org.repo\" format that this belongs to\n" +
 	"          ref: ' '\n" +
 	"          to: ' '\n" +
@@ -528,6 +532,10 @@ const ciOperatorReferenceYaml = "# The list of base images describe\n" +
 	"        # promoted unless explicitly targeted. Use for builds which\n" +
 	"        # are invoked only when testing certain parts of the repo.\n" +
 	"        optional: true\n" +
+	"        # PipelineOnly means this build only produces a pipeline image and is not tagged\n" +
+	"        # into the stable stream or promoted. It is set for images carried over when a test\n" +
+	"        # is injected from another configuration, whose build only has to satisfy that test.\n" +
+	"        pipeline_only: true\n" +
 	"        # Ref is an optional string linking to the extra_ref in \"org.repo\" format that this belongs to\n" +
 	"        ref: ' '\n" +
 	"        to: ' '\n" +

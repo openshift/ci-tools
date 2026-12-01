@@ -11,8 +11,9 @@ Description: >-
       -> ci-step-runner-target (target-role.cf, each cluster profile account)
 
   The :sub condition restricts access to dynamically created ci-operator
-  test namespaces (ci-op-*). The :aud condition ensures only projected SA
-  tokens with audience "sts.amazonaws.com" are accepted.
+  test namespaces (ci-op-*) and cluster-bot launch namespaces (ci-ln-*).
+  The :aud condition ensures only projected SA tokens with audience
+  "sts.amazonaws.com" are accepted.
 
 Parameters:
   OIDCProviderArn:
@@ -40,7 +41,10 @@ Resources:
             "Action": "sts:AssumeRoleWithWebIdentity",
             "Condition": {
               "StringLike": {
-                "${OIDCProviderURL}:sub": "system:serviceaccount:ci-op-*:*"
+                "${OIDCProviderURL}:sub": [
+                  "system:serviceaccount:ci-op-*:*",
+                  "system:serviceaccount:ci-ln-*:*"
+                ]
               },
               "StringEquals": {
                 "${OIDCProviderURL}:aud": "sts.amazonaws.com"

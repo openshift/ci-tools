@@ -20,7 +20,8 @@ type ProwJobData struct {
 	// Demand is the estimated scheduling load for this job. A non-positive value
 	// is treated as one so jobs with no historical runs still participate in plans.
 	Demand float64
-	// Group is the repository-relative job configuration path used for impact summaries.
+	// Group is the repository-relative job configuration path, namespaced for
+	// read-only roots. It is used for runtime placement and impact summaries.
 	Group string
 }
 

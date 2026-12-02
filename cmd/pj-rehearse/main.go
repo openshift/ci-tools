@@ -113,13 +113,7 @@ func (d *handlerDispatcher) run(logger *logrus.Entry, handler func()) {
 		defer concurrentHandlersInFlight.Dec()
 		defer func() { <-d.executionSlots }()
 		defer close(done)
-		defer func() {
-			if r := recover(); r != nil {
-				stack := make([]byte, 8192)
-				stack = stack[:runtime.Stack(stack, false)]
-				logger.WithField("panic", r).Errorf("Webhook handler panicked: %v\n%s", r, stack)
-			}
-		}()
+		defer recoverWebhookHandler(logger)
 		handler()
 	}()
 
@@ -128,6 +122,15 @@ func (d *handlerDispatcher) run(logger *logrus.Entry, handler func()) {
 	case <-time.After(d.executionTimeout):
 		timedOutHandlers.Inc()
 		logger.WithField("timeout", d.executionTimeout).Warn("Webhook handler exceeded execution timeout and is still running in background")
+	}
+}
+
+// recoverWebhookHandler logs a recovered panic and its stack from a webhook callback.
+func recoverWebhookHandler(logger *logrus.Entry) {
+	if r := recover(); r != nil {
+		stack := make([]byte, 8192)
+		stack = stack[:runtime.Stack(stack, false)]
+		logger.WithField("panic", r).Errorf("Webhook handler panicked: %v\n%s", r, stack)
 	}
 }
 
@@ -407,14 +410,7 @@ func main() {
 			})
 		})
 		eventServer.RegisterHandleIssueCommentEvent(func(l *logrus.Entry, event github.IssueCommentEvent) {
-			if !event.Issue.IsPullRequest() || event.Action != github.IssueCommentActionCreated || !commentRegex.MatchString(event.Comment.Body) {
-				return
-			}
-			dispatcher.dispatch(l, func() {
-				s.handleIssueComment(l, event)
-			}, func(reason string) {
-				notifyDroppedRequest(s.ghc, event.Repo.Owner.Login, event.Repo.Name, event.Issue.Number, event.Comment.User.Login, reason, o.queueTimeoutMinutes, true, l)
-			})
+			s.dispatchIssueComment(l, event, dispatcher, o.queueTimeoutMinutes)
 		})
 		eventServer.RegisterHelpProvider(s.helpProvider, logger)
 

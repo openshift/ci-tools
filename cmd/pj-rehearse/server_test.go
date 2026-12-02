@@ -7,13 +7,17 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/sirupsen/logrus"
 
 	"sigs.k8s.io/prow/pkg/git/localgit"
 	"sigs.k8s.io/prow/pkg/git/v2"
 	"sigs.k8s.io/prow/pkg/github"
+
+	"github.com/openshift/ci-tools/pkg/rehearse"
 )
 
 // testRepoClient wraps a real git.RepoClient and overrides FetchRef to work
@@ -70,6 +74,127 @@ func testPullRequest() *github.PullRequest {
 		},
 		User:  github.User{Login: "author"},
 		Title: "Test PR",
+	}
+}
+
+// issueCommentClient records GitHub calls in the order dispatch makes them.
+type issueCommentClient struct {
+	fakeGHC
+	pullRequest *github.PullRequest
+	calls       []string
+}
+
+// GetPullRequest records the lookup and returns the configured pull request.
+func (c *issueCommentClient) GetPullRequest(org, repo string, number int) (*github.PullRequest, error) {
+	c.calls = append(c.calls, fmt.Sprintf("get %s/%s#%d", org, repo, number))
+	if c.pullRequest == nil {
+		return nil, fmt.Errorf("pull request %d not found", number)
+	}
+	return c.pullRequest, nil
+}
+
+// CreateComment records the comment and its target.
+func (c *issueCommentClient) CreateComment(org, repo string, number int, comment string) error {
+	c.calls = append(c.calls, fmt.Sprintf("comment %s/%s#%d: %s", org, repo, number, comment))
+	return nil
+}
+
+// AddLabel records the label addition and its target.
+func (c *issueCommentClient) AddLabel(org, repo string, number int, label string) error {
+	c.calls = append(c.calls, fmt.Sprintf("add %s/%s#%d: %s", org, repo, number, label))
+	return nil
+}
+
+// RemoveLabel records the label removal and its target.
+func (c *issueCommentClient) RemoveLabel(org, repo string, number int, label string) error {
+	c.calls = append(c.calls, fmt.Sprintf("remove %s/%s#%d: %s", org, repo, number, label))
+	return nil
+}
+
+// TestDispatchIssueComment exercises the registered callback's dispatch with no execution slot available.
+func TestDispatchIssueComment(t *testing.T) {
+	const (
+		getPR      = "get org/repo#123"
+		processing = "comment org/repo#123: @alice: now processing your pj-rehearse request. Please allow up to 10 minutes for jobs to trigger or cancel."
+		untrusted  = "comment org/repo#123: @alice: " + needsOkToTestLabel + " label found, no rehearsals will be run"
+		dropped    = "comment org/repo#123: @alice: your `/pj-rehearse` request was not processed because the request queue is currently full. Please retry in a few minutes."
+		addAck     = "add org/repo#123: " + rehearse.RehearsalsAckLabel
+		removeAck  = "remove org/repo#123: " + rehearse.RehearsalsAckLabel
+	)
+	tests := []struct {
+		name         string
+		body         string
+		action       github.IssueCommentEventAction
+		regularIssue bool
+		untrustedPR  bool
+		missingPR    bool
+		wantQueued   bool
+		wantCalls    []string
+	}{
+		{name: "ack applies the label without commenting when both slots are full", body: rehearseAck, wantCalls: []string{getPR, addAck}},
+		{name: "skip applies the label without commenting when both slots are full", body: rehearseSkip, wantCalls: []string{getPR, addAck}},
+		{name: "multiple acknowledgements with trailing whitespace and prose", body: "context\r\n" + rehearseAck + " \t\r\n/pj-rehearse skip\n/other-command", wantCalls: []string{getPR, addAck, addAck}},
+		{name: "another command waits for an execution slot", body: rehearseReject, wantQueued: true, wantCalls: []string{getPR, processing, removeAck}},
+		{name: "mixed comment queues and executes in order", body: rehearseAck + "\n" + rehearseReject + "\n" + rehearseSkip, wantQueued: true, wantCalls: []string{getPR, processing, addAck, removeAck, addAck}},
+		{name: "rehearsal request drops when both slots are full", body: rehearseNormal, wantCalls: []string{dropped}},
+		{name: "mixed comment drops when both slots are full", body: rehearseAck + "\n" + rehearseNormal, wantCalls: []string{dropped}},
+		{name: "ack followed by a job name is not an acknowledgement", body: rehearseAck + " job-name", wantCalls: []string{dropped}},
+		{name: "untrusted acknowledgement replies with only the rejection", body: rehearseAck + "\n" + rehearseSkip, untrustedPR: true, wantCalls: []string{getPR, untrusted}},
+		{name: "untrusted mixed comment keeps the processing and rejection notices", body: rehearseAck + "\n" + rehearseReject, untrustedPR: true, wantQueued: true, wantCalls: []string{getPR, processing, untrusted}},
+		{name: "failed pull request lookup stops acknowledgement", body: rehearseSkip, missingPR: true, wantCalls: []string{getPR}},
+		{name: "edited comment", body: rehearseAck, action: github.IssueCommentActionEdited},
+		{name: "deleted comment", body: rehearseSkip, action: github.IssueCommentActionDeleted},
+		{name: "comment on a non-PR issue", body: rehearseAck, regularIssue: true},
+		{name: "no command matched by the parser", body: "See " + rehearseAck + "\n  " + rehearseSkip},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pr := testPullRequest()
+				event := github.IssueCommentEvent{
+					Action:  github.IssueCommentActionCreated,
+					Issue:   github.Issue{Number: pr.Number, PullRequest: &struct{}{}},
+					Comment: github.IssueComment{Body: tc.body, User: github.User{Login: "alice"}},
+					Repo:    pr.Base.Repo,
+				}
+				if tc.action != "" {
+					event.Action = tc.action
+				}
+				if tc.regularIssue {
+					event.Issue.PullRequest = nil
+				}
+				if tc.untrustedPR {
+					pr.Labels = []github.Label{{Name: needsOkToTestLabel}}
+				}
+				ghc := &issueCommentClient{pullRequest: pr}
+				if tc.missingPR {
+					ghc.pullRequest = nil
+				}
+				s := &server{ghc: ghc}
+				dispatcher := newHandlerDispatcher(1, 1, 5*time.Minute, time.Minute)
+				dispatcher.executionSlots <- struct{}{}
+				logger := logrus.NewEntry(logrus.StandardLogger())
+
+				if tc.wantQueued {
+					go s.dispatchIssueComment(logger, event, dispatcher, 5)
+					synctest.Wait()
+					if len(dispatcher.queueSlots) != 1 || len(ghc.calls) != 0 {
+						t.Errorf("expected one queued request and no GitHub calls, got %d queued and %v", len(dispatcher.queueSlots), ghc.calls)
+					}
+					<-dispatcher.executionSlots
+					synctest.Wait()
+				} else {
+					dispatcher.queueSlots <- struct{}{}
+					s.dispatchIssueComment(logger, event, dispatcher, 5)
+					if len(dispatcher.executionSlots) != 1 || len(dispatcher.queueSlots) != 1 {
+						t.Error("expected execution and queue slots to remain full")
+					}
+				}
+				if diff := cmp.Diff(tc.wantCalls, ghc.calls); diff != "" {
+					t.Errorf("unexpected GitHub calls (-want +got):\n%s", diff)
+				}
+			})
+		})
 	}
 }
 

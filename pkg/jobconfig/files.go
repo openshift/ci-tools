@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -736,8 +737,8 @@ func stripNewlyGeneratedLabel(jobConfig *prowconfig.JobConfig, generator Generat
 	}
 }
 
-// Prune removes all generated jobs of the supplied Generator with values that are NOT newly-generated.
-// Prune() returns the resulting job config (which may even be completely empty).
+// Prune removes stale generated jobs without changing the source labels.
+// The resulting job config may be completely empty.
 func Prune(jobConfig *prowconfig.JobConfig, generator Generator, pruneLabels labels.Set) (*prowconfig.JobConfig, error) {
 	var pruned prowconfig.JobConfig
 	staleSelector, err := staleSelectorFor(generator, pruneLabels)
@@ -785,6 +786,8 @@ func Prune(jobConfig *prowconfig.JobConfig, generator Generator, pruneLabels lab
 				continue
 			}
 			if isGenerated(job.JobBase) {
+				// A scheduled promotion can share its labels with its postsubmit.
+				job.Labels = maps.Clone(job.Labels)
 				delete(job.Labels, string(generator))
 			}
 			if pruned.PostsubmitsStatic == nil {

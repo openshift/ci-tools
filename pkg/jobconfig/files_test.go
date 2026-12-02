@@ -861,6 +861,7 @@ func TestInfo_ConfigMapName(t *testing.T) {
 }
 
 func TestPrune(t *testing.T) {
+	promotionLabels := map[string]string{LabelGenerator: "prowgen", "prowgen": string(newlyGenerated)}
 	testCases := []struct {
 		name      string
 		jobconfig *prowconfig.JobConfig
@@ -877,6 +878,22 @@ func TestPrune(t *testing.T) {
 			},
 			Generator:      "prowgen",
 			expectedConfig: &prowconfig.JobConfig{},
+		},
+		{
+			name: "postsubmit and scheduled promotion sharing labels both survive",
+			jobconfig: &prowconfig.JobConfig{
+				PostsubmitsStatic: map[string][]prowconfig.Postsubmit{
+					"repo": {{JobBase: prowconfig.JobBase{Name: "branch-images", Labels: promotionLabels}}},
+				},
+				Periodics: []prowconfig.Periodic{{JobBase: prowconfig.JobBase{Name: "periodic-images", Labels: promotionLabels}}},
+			},
+			Generator: "prowgen",
+			expectedConfig: &prowconfig.JobConfig{
+				PostsubmitsStatic: map[string][]prowconfig.Postsubmit{
+					"repo": {{JobBase: prowconfig.JobBase{Name: "branch-images", Labels: map[string]string{LabelGenerator: "prowgen"}}}},
+				},
+				Periodics: []prowconfig.Periodic{{JobBase: prowconfig.JobBase{Name: "periodic-images", Labels: map[string]string{LabelGenerator: "prowgen"}}}},
+			},
 		},
 		{
 			name: "stale generated postsubmit is pruned",

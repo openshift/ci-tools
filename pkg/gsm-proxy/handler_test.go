@@ -16,6 +16,8 @@ import (
 	logrustest "github.com/sirupsen/logrus/hooks/test"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/openshift/ci-tools/pkg/group"
 )
 
 func TestNewServeMux(t *testing.T) {
@@ -25,6 +27,9 @@ func TestNewServeMux(t *testing.T) {
 		method      string
 		path        string
 		header      string
+		adminHeader string
+		groups      []string
+		authorizer  Authorizer
 		authzErr    error
 		wantStatus  int
 		wantHandler string
@@ -96,6 +101,29 @@ func TestNewServeMux(t *testing.T) {
 			wantAudit:   logrus.Fields{"action": "delete-secret", "collection": "acm-qe", "user": "test-user", "status": http.StatusNoContent, "outcome": "success"},
 		},
 		{
+			name:   "verified admin can describe a foreign collection",
+			method: http.MethodGet, path: "/api/v1/collections/acm-qe/secrets/aws/key", header: "Bearer good", adminHeader: "true",
+			groups:     []string{"test-platform-gsm-secrets-owners"},
+			authorizer: NewCollectionAuthorizer(&group.Config{}),
+			wantStatus: http.StatusNoContent, wantHandler: "describe",
+			wantAudit: logrus.Fields{"action": DescribeSecretAction, "collection": "acm-qe", "secret": "aws/key", "user": "test-user", "status": http.StatusNoContent, "outcome": "success", "admin_requested": true, "admin_authorized": true},
+		},
+		{
+			name:   "admin header without verified membership is forbidden",
+			method: http.MethodGet, path: "/api/v1/collections/acm-qe/secrets", header: "Bearer good", adminHeader: "true",
+			authorizer: NewCollectionAuthorizer(&group.Config{}),
+			wantStatus: http.StatusForbidden,
+			wantAudit:  logrus.Fields{"action": ListSecretsAction, "collection": "acm-qe", "user": "test-user", "status": http.StatusForbidden, "outcome": "forbidden", "admin_requested": true, "admin_authorized": false},
+		},
+		{
+			name:   "admin membership alone does not elevate requests",
+			method: http.MethodGet, path: "/api/v1/collections/acm-qe/secrets", header: "Bearer good",
+			groups:     []string{"test-platform-gsm-secrets-owners"},
+			authorizer: NewCollectionAuthorizer(&group.Config{}),
+			wantStatus: http.StatusForbidden,
+			wantAudit:  logrus.Fields{"action": ListSecretsAction, "collection": "acm-qe", "user": "test-user", "status": http.StatusForbidden, "outcome": "forbidden"},
+		},
+		{
 			name:       "unknown path is not audited",
 			method:     http.MethodGet,
 			path:       "/api/v1/unknown",
@@ -120,9 +148,17 @@ func TestNewServeMux(t *testing.T) {
 					w.WriteHeader(http.StatusNoContent)
 				})
 			}
+			authorizer := tc.authorizer
+			if authorizer == nil {
+				authorizer = &fakeAuthorizer{err: tc.authzErr}
+			}
+			groups := tc.groups
+			if groups == nil {
+				groups = []string{"team-a"}
+			}
 			mux := NewServeMux(
-				&fakeVerifier{id: Identity{Username: "test-user", Groups: []string{"team-a"}}},
-				&fakeAuthorizer{err: tc.authzErr},
+				&fakeVerifier{id: Identity{Username: "test-user", Groups: groups}},
+				authorizer,
 				logrus.NewEntry(logger),
 				Route{Pattern: ListSecretsPattern, Action: ListSecretsAction, Handler: route("list")},
 				Route{Pattern: DescribeSecretPattern, Action: DescribeSecretAction, Handler: route("describe")},
@@ -131,6 +167,9 @@ func TestNewServeMux(t *testing.T) {
 			request := httptest.NewRequest(tc.method, tc.path, nil)
 			if tc.header != "" {
 				request.Header.Set("Authorization", tc.header)
+			}
+			if tc.adminHeader != "" {
+				request.Header.Set(AdminHeader, tc.adminHeader)
 			}
 			recorder := httptest.NewRecorder()
 			mux.ServeHTTP(recorder, request)

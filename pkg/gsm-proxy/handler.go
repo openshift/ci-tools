@@ -11,6 +11,9 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// AdminHeader requests cross-collection access using the caller's verified admin-group membership.
+const AdminHeader = "GSM-Admin"
+
 const (
 	ListSecretsPattern    = "GET /api/v1/collections/{collection}/secrets"
 	ListSecretsAction     = "list-secrets"
@@ -38,6 +41,8 @@ type ErrorResponse struct {
 const (
 	MessageUnauthenticated = "a valid identity token is required"
 	MessageForbidden       = "you are not a member of a rover group that owns this secret collection"
+	MessageAdminForbidden  = "you are not authorized to use admin mode"
+	MessageBadAdmin        = "invalid admin request"
 	MessageBadCollection   = "the secret collection name is malformed"
 	MessageInternal        = "the request could not be completed"
 	MessageBadSecretPath   = "the secret path must be a valid group/field path"

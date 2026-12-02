@@ -140,7 +140,7 @@ func TestNewReloadingCollectionAuthorizer(t *testing.T) {
 			t.Fatal(err)
 		}
 		identity := Identity{Groups: []string{"team-a"}}
-		allowed := func() bool { return authorizer.Authorize(identity, "foo") == nil }
+		allowed := func() bool { return authorizer.Authorize(identity, "foo", false) == nil }
 		drainOwnershipEvents(events)
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
@@ -165,9 +165,9 @@ func TestNewReloadingCollectionAuthorizer(t *testing.T) {
 		}
 		identity := Identity{Groups: []string{"team-a"}}
 		writeOwnership(t, path, "groups: {}\n")
-		waitForOwnership(t, func() bool { return errors.Is(authorizer.Authorize(identity, "foo"), ErrForbidden) })
+		waitForOwnership(t, func() bool { return errors.Is(authorizer.Authorize(identity, "foo", false), ErrForbidden) })
 		writeOwnership(t, path, testOwnership)
-		waitForOwnership(t, func() bool { return authorizer.Authorize(identity, "foo") == nil })
+		waitForOwnership(t, func() bool { return authorizer.Authorize(identity, "foo", false) == nil })
 	})
 
 	t.Run("ConfigMap rotation", func(t *testing.T) {
@@ -198,7 +198,7 @@ func TestNewReloadingCollectionAuthorizer(t *testing.T) {
 			t.Fatal(err)
 		}
 		identity := Identity{Groups: []string{"team-a"}}
-		allowed := func() bool { return authorizer.Authorize(identity, "foo") == nil }
+		allowed := func() bool { return authorizer.Authorize(identity, "foo", false) == nil }
 		if !allowed() {
 			t.Fatal("initial ConfigMap did not grant access")
 		}
@@ -230,7 +230,7 @@ func TestNewReloadingCollectionAuthorizer(t *testing.T) {
 		for range 8 {
 			workers.Go(func() {
 				for ctx.Err() == nil {
-					err := authorizer.Authorize(Identity{Groups: []string{"team-a"}}, "foo")
+					err := authorizer.Authorize(Identity{Groups: []string{"team-a"}}, "foo", false)
 					if err != nil && !errors.Is(err, ErrForbidden) {
 						t.Errorf("unexpected authorization error: %v", err)
 						return
@@ -250,7 +250,7 @@ func TestNewReloadingCollectionAuthorizer(t *testing.T) {
 			}
 			replaceOwnership(t, path, content)
 			waitForOwnership(t, func() bool {
-				return (authorizer.Authorize(Identity{Groups: []string{"team-a"}}, "foo") == nil) == wantAllowed
+				return (authorizer.Authorize(Identity{Groups: []string{"team-a"}}, "foo", false) == nil) == wantAllowed
 			})
 		}
 	})

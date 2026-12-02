@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -156,13 +157,13 @@ func addSchemes() error {
 	return nil
 }
 
-func tagsToDelete(ctx context.Context, client ctrlruntimeclient.Client, promotedTags []api.ImageStreamTagReference, toIgnore []*regexp.Regexp, imageStreamRefs []releaseconfig.ImageStreamRef) (map[api.ImageStreamTagReference]interface{}, map[ctrlruntimeclient.ObjectKey]interface{}, error) {
-	imageStreamsWithPromotedTags := map[ctrlruntimeclient.ObjectKey]interface{}{}
+func tagsToDelete(ctx context.Context, client ctrlruntimeclient.Client, promotedTags []api.ImageStreamTagReference, toIgnore []*regexp.Regexp, imageStreamRefs []releaseconfig.ImageStreamRef) (map[api.ImageStreamTagReference]any, map[ctrlruntimeclient.ObjectKey]any, error) {
+	imageStreamsWithPromotedTags := map[ctrlruntimeclient.ObjectKey]any{}
 	for _, promotedTag := range promotedTags {
 		imageStreamsWithPromotedTags[ctrlruntimeclient.ObjectKey{Namespace: promotedTag.Namespace, Name: promotedTag.Name}] = nil
 	}
 
-	tagsToCheck := map[api.ImageStreamTagReference]interface{}{}
+	tagsToCheck := map[api.ImageStreamTagReference]any{}
 	var errs []error
 	for objectKey := range imageStreamsWithPromotedTags {
 		imageStream := &imagev1.ImageStream{}
@@ -294,10 +295,8 @@ func isMirroredFromOCP(tag api.ImageStreamTagReference, refs []releaseconfig.Ima
 		if tag.Name != ref.Name {
 			continue
 		}
-		for _, eTagName := range ref.ExcludeTags {
-			if eTagName == tag.Tag {
-				return false
-			}
+		if slices.Contains(ref.ExcludeTags, tag.Tag) {
+			return false
 		}
 		logrus.WithField("tag", tag.ISTagName()).Debug("mirrored from OCP")
 		return true
@@ -305,7 +304,7 @@ func isMirroredFromOCP(tag api.ImageStreamTagReference, refs []releaseconfig.Ima
 	return false
 }
 
-func deleteTagsOnBuildFarm(ctx context.Context, appCIClient ctrlruntimeclient.Client, buildClusterClients map[string]ctrlruntimeclient.Client, imageStreamsWithPromotedTags map[ctrlruntimeclient.ObjectKey]interface{}, dryRun bool) error {
+func deleteTagsOnBuildFarm(ctx context.Context, appCIClient ctrlruntimeclient.Client, buildClusterClients map[string]ctrlruntimeclient.Client, imageStreamsWithPromotedTags map[ctrlruntimeclient.ObjectKey]any, dryRun bool) error {
 	var errs []error
 	for streamKey := range imageStreamsWithPromotedTags {
 		for cluster, client := range buildClusterClients {
@@ -512,7 +511,6 @@ func main() {
 
 	clients := map[string]ctrlruntimeclient.Client{}
 	for cluster, kubeConfig := range kubeconfigs {
-		cluster, kubeConfig := cluster, kubeConfig
 		if cluster == appCIContextName {
 			continue
 		}

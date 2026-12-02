@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,20 +155,16 @@ func (c fakeAutomationClient) HasPermission(org, repo, user string, roles ...str
 		return false, nil // User not found in permissions map
 	}
 	for _, role := range roles {
-		for _, userRole := range userRoles {
-			if role == userRole {
-				return true, nil
-			}
+		if slices.Contains(userRoles, role) {
+			return true, nil
 		}
 	}
 	return false, nil
 }
 
 func (c fakeAutomationClient) IsMember(org, user string) (bool, error) {
-	for _, member := range c.membersByOrg[org] {
-		if user == member {
-			return true, nil
-		}
+	if slices.Contains(c.membersByOrg[org], user) {
+		return true, nil
 	}
 	if org == "fake" {
 		return false, fmt.Errorf("intentional error")
@@ -179,10 +176,8 @@ func (c fakeAutomationClient) IsMember(org, user string) (bool, error) {
 func (c fakeAutomationClient) IsCollaborator(org, repo, user string) (bool, error) {
 	orgRepo := fmt.Sprintf("%s/%s", org, repo)
 	collaborators := c.collaboratorsByRepo[orgRepo]
-	for _, collaborator := range collaborators {
-		if collaborator == user {
-			return true, nil
-		}
+	if slices.Contains(collaborators, user) {
+		return true, nil
 	}
 	if repo == "fake" {
 		return false, fmt.Errorf("intentional error")

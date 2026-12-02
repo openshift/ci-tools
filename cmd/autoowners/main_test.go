@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/prow/pkg/repoowners"
 )
 
-func assertEqual(t *testing.T, actual, expected interface{}) {
+func assertEqual(t *testing.T, actual, expected any) {
 	t.Helper()
 	if !reflect.DeepEqual(actual, expected) {
 		t.Errorf("actual differs from expected:\n%s", cmp.Diff(expected, actual, cmp.AllowUnexported(httpResult{})))
@@ -45,7 +45,7 @@ func TestResolveAliases(t *testing.T) {
 	testCases := []struct {
 		description string
 		given       httpResult
-		expected    interface{}
+		expected    any
 	}{
 		{
 			description: "Simple Config case without initialized RequiredReviewers",
@@ -548,7 +548,7 @@ func TestResolveOwnerAliasesCleans(t *testing.T) {
 	testCases := []struct {
 		name           string
 		in             httpResult
-		expectedResult interface{}
+		expectedResult any
 	}{
 		{
 			name: "simpleconfig",

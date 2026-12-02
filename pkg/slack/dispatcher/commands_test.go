@@ -398,14 +398,13 @@ func TestDisabledPlanKindFeatureFlagCombinations(t *testing.T) {
 		{name: "capability drain", kind: dispatcherv1.OverrideKindDrain, capability: "intranet"},
 	}
 
-	for mask := 0; mask < 8; mask++ {
+	for mask := range 8 {
 		options := Options{
 			EnableCapacity:        mask&1 != 0,
 			EnableDrain:           mask&2 != 0,
 			EnableCapabilityScope: mask&4 != 0,
 		}
 		for _, plan := range plans {
-			plan := plan
 			t.Run(fmt.Sprintf("flags_%03b/%s", mask, plan.name), func(t *testing.T) {
 				want := ""
 				switch {

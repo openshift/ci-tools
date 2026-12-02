@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -140,10 +141,8 @@ func addEnvVar(container *corev1.Container, want corev1.EnvVar) error {
 }
 
 func addUniqueParameter(container *corev1.Container, wantArg string) {
-	for i := range container.Args {
-		if container.Args[i] == wantArg {
-			return
-		}
+	if slices.Contains(container.Args, wantArg) {
+		return
 	}
 	container.Args = append(container.Args, wantArg)
 }

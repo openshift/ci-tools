@@ -1,5 +1,7 @@
 package jira
 
+import "slices"
+
 // ActivityTypeCustomFieldKey is the Activity Type custom field key (customfield_10464).
 const ActivityTypeCustomFieldKey = "customfield_10464"
 
@@ -18,10 +20,5 @@ func IsValidActivityType(s string) bool {
 	if s == "" {
 		return false
 	}
-	for _, v := range AllowedActivityTypes {
-		if s == v {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(AllowedActivityTypes, s)
 }

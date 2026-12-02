@@ -3,6 +3,7 @@ package jira
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -62,7 +63,7 @@ func (a *jiraAdapter) GetTransitions(issueKey string) ([]jira.Transition, *jira.
 	return a.delegate.Issue.GetTransitions(issueKey)
 }
 
-func (a *jiraAdapter) DoTransitionWithPayload(issueKey string, payload interface{}) (*jira.Response, error) {
+func (a *jiraAdapter) DoTransitionWithPayload(issueKey string, payload any) (*jira.Response, error) {
 	return a.delegate.Issue.DoTransitionWithPayload(issueKey, payload)
 }
 
@@ -81,7 +82,7 @@ func (a *jiraAdapter) GetCreateMeta(projectKey string) (*jira.CreateMetaInfo, *j
 type jiraClient interface {
 	CreateIssue(issue *jira.Issue) (*jira.Issue, *jira.Response, error)
 	GetTransitions(issueKey string) ([]jira.Transition, *jira.Response, error)
-	DoTransitionWithPayload(issueKey string, payload interface{}) (*jira.Response, error)
+	DoTransitionWithPayload(issueKey string, payload any) (*jira.Response, error)
 	FindUsers(query string, maxResults int) ([]jira.User, *jira.Response, error)
 	UpdateAssignee(issueKey string, assignee *jira.User) (*jira.Response, error)
 	GetCreateMeta(projectKey string) (*jira.CreateMetaInfo, *jira.Response, error)
@@ -242,17 +243,13 @@ func closingTransitionPriority(transition jira.Transition, resolution string) in
 	}
 
 	name := strings.ToLower(transition.Name)
-	for _, transitionName := range closingTransitionNames {
-		if name == transitionName {
-			return priorityKnownTransitionName
-		}
+	if slices.Contains(closingTransitionNames, name) {
+		return priorityKnownTransitionName
 	}
 
 	status := strings.ToLower(transition.To.Name)
-	for _, closingStatus := range closingStatusNames {
-		if status == closingStatus {
-			return priorityKnownDestinationStatus
-		}
+	if slices.Contains(closingStatusNames, status) {
+		return priorityKnownDestinationStatus
 	}
 	return priorityNoMatch
 }

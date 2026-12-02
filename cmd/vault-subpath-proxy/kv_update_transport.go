@@ -114,7 +114,7 @@ func (k *kvUpdateTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	var errs []string
 	for key, value := range body.Data {
 		if key == vault.SecretSyncTargetNamepaceKey {
-			for _, namespace := range strings.Split(value, ",") {
+			for namespace := range strings.SplitSeq(value, ",") {
 				if valueErrs := validation.IsDNS1123Label(namespace); len(valueErrs) > 0 {
 					errs = append(errs, fmt.Sprintf("value of key %s is invalid: %v", key, valueErrs))
 				}
@@ -128,7 +128,7 @@ func (k *kvUpdateTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			continue
 		}
 		if key == vault.SecretSyncTargetLabelsKey {
-			for _, label := range strings.Split(value, ",") {
+			for label := range strings.SplitSeq(value, ",") {
 				parts := strings.Split(label, ":")
 				if len(parts) != 2 {
 					errs = append(errs, fmt.Sprintf("invalid label format for secret %s: '%s' (expected 'key:value')", key, label))
@@ -214,7 +214,7 @@ func (k *kvUpdateTransport) updateKeyCacheForSecret(path string, item map[string
 	}
 	delete(k.existingSecretKeysByVaultSecretName, path)
 
-	for _, namespace := range strings.Split(item[vault.SecretSyncTargetNamepaceKey], ",") {
+	for namespace := range strings.SplitSeq(item[vault.SecretSyncTargetNamepaceKey], ",") {
 		name := types.NamespacedName{Namespace: namespace, Name: item[vault.SecretSyncTargetNameKey]}
 		if name.Namespace == "" || name.Name == "" {
 			return
@@ -245,7 +245,7 @@ func (k *kvUpdateTransport) validateKeysDontConflict(ctx context.Context, path s
 
 	k.existingSecretKeysByNamespaceNameLock.RLock()
 	defer k.existingSecretKeysByNamespaceNameLock.RUnlock()
-	for _, namespace := range strings.Split(data[vault.SecretSyncTargetNamepaceKey], ",") {
+	for namespace := range strings.SplitSeq(data[vault.SecretSyncTargetNamepaceKey], ",") {
 		if namespace == "" || data[vault.SecretSyncTargetNameKey] == "" {
 			continue
 		}
@@ -302,7 +302,6 @@ func (k *kvUpdateTransport) populateKeyCache(ctx context.Context) (err error) {
 	// Need a new lock to synchronize across the fetching goroutines
 	var existingSecretKeysByNamespaceNameWriteLock sync.Mutex
 	for _, path := range everything {
-		path := path
 		go func() {
 			defer wg.Done()
 			if err := sema.Acquire(ctx, 1); err != nil {
@@ -324,8 +323,8 @@ func (k *kvUpdateTransport) populateKeyCache(ctx context.Context) (err error) {
 			existingSecretKeysByNamespaceNameWriteLock.Lock()
 			defer existingSecretKeysByNamespaceNameWriteLock.Unlock()
 
-			namespaces := strings.Split(item.Data[vault.SecretSyncTargetNamepaceKey], ",")
-			for _, namespace := range namespaces {
+			namespaces := strings.SplitSeq(item.Data[vault.SecretSyncTargetNamepaceKey], ",")
+			for namespace := range namespaces {
 				name := types.NamespacedName{Namespace: namespace, Name: item.Data[vault.SecretSyncTargetNameKey]}
 				if name.Namespace == "" || name.Name == "" {
 					continue
@@ -367,7 +366,7 @@ func (k *kvUpdateTransport) syncSecret(data map[string]string) {
 			continue
 		}
 
-		for _, namespace := range strings.Split(data[vault.SecretSyncTargetNamepaceKey], ",") {
+		for namespace := range strings.SplitSeq(data[vault.SecretSyncTargetNamepaceKey], ",") {
 			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
 				Namespace: namespace,
 				Name:      data[vault.SecretSyncTargetNameKey],

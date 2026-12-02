@@ -38,13 +38,13 @@ func (s *stack) pop() {
 	s.records = s.records[:len(s.records)-1]
 }
 
-func (s *stack) errorf(format string, args ...interface{}) error {
+func (s *stack) errorf(format string, args ...any) error {
 	var b strings.Builder
 	for i := range s.records {
 		b.WriteString(s.records[i].name)
 		b.WriteString(": ")
 	}
-	args = append([]interface{}{b.String()}, args...)
+	args = append([]any{b.String()}, args...)
 	return fmt.Errorf("%s"+format, args...)
 }
 

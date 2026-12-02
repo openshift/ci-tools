@@ -871,7 +871,6 @@ func TestSourceForConfigChangeChannel(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -882,8 +881,7 @@ func TestSourceForConfigChangeChannel(t *testing.T) {
 			changeChannel := make(chan agents.IndexDelta)
 
 			source := sourceForConfigChangeChannel(buildClusters, tc.client, changeChannel)
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
+			ctx := t.Context()
 			queue := &hijackingQueue{}
 
 			if err := source.Start(ctx, queue); err != nil {

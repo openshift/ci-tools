@@ -113,7 +113,7 @@ func LoadGSMConfigFromFile(file string, config *GSMConfig) error {
 	if err != nil {
 		return fmt.Errorf("couldn't read GSM config file: %w", err)
 	}
-	var document map[string]interface{}
+	var document map[string]any
 	if err := goyaml.Unmarshal(bytes, &document); err != nil {
 		return fmt.Errorf("error converting YAML to JSON: %w", err)
 	}
@@ -121,7 +121,7 @@ func LoadGSMConfigFromFile(file string, config *GSMConfig) error {
 		if !strings.EqualFold(name, "blocked_collections") {
 			continue
 		}
-		collections, isMap := value.(map[interface{}]interface{})
+		collections, isMap := value.(map[any]any)
 		if !isMap {
 			continue
 		}

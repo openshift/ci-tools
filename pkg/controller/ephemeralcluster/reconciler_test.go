@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/tools/record"
-	"k8s.io/utils/ptr"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -215,7 +214,7 @@ func TestReconcileCreateProwJob(t *testing.T) {
 							Workflow:               "test-workflow",
 							Env:                    map[string]string{"foo": "bar"},
 							ClusterProfile:         "aws",
-							WaitForTearDownTimeout: ptr.To("4h"),
+							WaitForTearDownTimeout: new("4h"),
 						},
 					},
 				},
@@ -2100,7 +2099,7 @@ func TestReconcile(t *testing.T) {
 					"kubeAdminPassword": []byte("admin-passwd"),
 				},
 			},
-			now: ptr.To(parseTime(t, "2025-04-02 13:11:12")),
+			now: new(parseTime(t, "2025-04-02 13:11:12")),
 			wantEC: &ephemeralclusterv1.EphemeralCluster{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:              "foo",
@@ -2537,7 +2536,7 @@ func TestReconcileDeleteEphemeralCluster(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:              "foo",
 					Namespace:         "bar",
-					DeletionTimestamp: ptr.To(metav1.NewTime(fakeNow)),
+					DeletionTimestamp: new(metav1.NewTime(fakeNow)),
 					Finalizers:        []string{DependentProwJobFinalizer},
 				},
 				Status: ephemeralclusterv1.EphemeralClusterStatus{
@@ -2566,7 +2565,7 @@ func TestReconcileDeleteEphemeralCluster(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:              "foo",
 					Namespace:         "bar",
-					DeletionTimestamp: ptr.To(metav1.NewTime(fakeNow)),
+					DeletionTimestamp: new(metav1.NewTime(fakeNow)),
 					Finalizers:        []string{DependentProwJobFinalizer},
 				},
 				Status: ephemeralclusterv1.EphemeralClusterStatus{
@@ -2613,7 +2612,7 @@ func TestReconcileDeleteEphemeralCluster(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:              "foo",
 					Namespace:         "bar",
-					DeletionTimestamp: ptr.To(metav1.NewTime(fakeNow)),
+					DeletionTimestamp: new(metav1.NewTime(fakeNow)),
 					Finalizers:        []string{DependentProwJobFinalizer},
 				},
 				Status: ephemeralclusterv1.EphemeralClusterStatus{
@@ -2628,7 +2627,7 @@ func TestReconcileDeleteEphemeralCluster(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:              "foo",
 					Namespace:         "bar",
-					DeletionTimestamp: ptr.To(metav1.NewTime(fakeNow)),
+					DeletionTimestamp: new(metav1.NewTime(fakeNow)),
 					Finalizers:        []string{DependentProwJobFinalizer},
 				},
 				Status: ephemeralclusterv1.EphemeralClusterStatus{
@@ -2651,7 +2650,7 @@ func TestReconcileDeleteEphemeralCluster(t *testing.T) {
 				Status: prowv1.ProwJobStatus{
 					State:          prowv1.AbortedState,
 					Description:    "EphemeralCluster being deleted: ci-operator NS not found",
-					CompletionTime: ptr.To(metav1.NewTime(fakeNow)),
+					CompletionTime: new(metav1.NewTime(fakeNow)),
 				},
 			},
 			wantRes: reconcile.Result{},
@@ -2678,7 +2677,7 @@ func TestReconcileDeleteEphemeralCluster(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:              "foo",
 					Namespace:         "bar",
-					DeletionTimestamp: ptr.To(metav1.NewTime(fakeNow)),
+					DeletionTimestamp: new(metav1.NewTime(fakeNow)),
 					Finalizers:        []string{DependentProwJobFinalizer},
 				},
 				Status: ephemeralclusterv1.EphemeralClusterStatus{ProwJobID: "pj-123"},
@@ -2714,7 +2713,7 @@ func TestReconcileDeleteEphemeralCluster(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:              "foo",
 					Namespace:         "bar",
-					DeletionTimestamp: ptr.To(metav1.NewTime(fakeNow)),
+					DeletionTimestamp: new(metav1.NewTime(fakeNow)),
 					Finalizers:        []string{DependentProwJobFinalizer},
 				},
 				Status: ephemeralclusterv1.EphemeralClusterStatus{ProwJobID: "pj-123"},
@@ -2761,7 +2760,7 @@ func TestReconcileDeleteEphemeralCluster(t *testing.T) {
 					},
 					Name:              "foo",
 					Namespace:         "bar",
-					DeletionTimestamp: ptr.To(metav1.NewTime(fakeNow)),
+					DeletionTimestamp: new(metav1.NewTime(fakeNow)),
 					Finalizers:        []string{DependentProwJobFinalizer},
 				},
 				Spec: ephemeralclusterv1.EphemeralClusterSpec{
@@ -2830,7 +2829,7 @@ func TestReconcileDeleteEphemeralCluster(t *testing.T) {
 					},
 					Name:              "foo",
 					Namespace:         "bar",
-					DeletionTimestamp: ptr.To(metav1.NewTime(fakeNow)),
+					DeletionTimestamp: new(metav1.NewTime(fakeNow)),
 					Finalizers:        []string{DependentProwJobFinalizer},
 				},
 				Spec: ephemeralclusterv1.EphemeralClusterSpec{

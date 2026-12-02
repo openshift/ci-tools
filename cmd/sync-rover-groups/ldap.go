@@ -68,11 +68,11 @@ func (r *ldapGroupResolver) resolve(name string) (*Group, error) {
 	for _, attribute := range entry.Attributes {
 		for _, value := range attribute.Values {
 			// the value starts with uid=<uid>,ou=users
-			i := strings.Index(value, ",")
-			if i == -1 {
+			before, _, ok := strings.Cut(value, ",")
+			if !ok {
 				return nil, fmt.Errorf("the value does not contain ',': %s", value)
 			}
-			uidPart := value[:i]
+			uidPart := before
 			if !strings.HasPrefix(uidPart, "uid=") {
 				return nil, fmt.Errorf("the value does not start with 'uid=': %s", value)
 			}

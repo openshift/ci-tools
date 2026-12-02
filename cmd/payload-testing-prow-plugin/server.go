@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -122,12 +123,7 @@ type githubTrustedChecker struct {
 }
 
 func (c *githubTrustedChecker) isTrustedApp(login string) bool {
-	for _, app := range c.trustedApps.Strings() {
-		if app == login {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(c.trustedApps.Strings(), login)
 }
 
 func (c *githubTrustedChecker) trustedUser(author, org, repo string, _ int) (bool, error) {
@@ -193,7 +189,7 @@ func specsFromComment(comment string) []jobSetSpecification {
 	for i := range matches {
 		var additionalPRs []config.AdditionalPR
 		if prsIdx >= 0 {
-			for _, pr := range strings.Fields(matches[i][prsIdx]) {
+			for pr := range strings.FieldsSeq(matches[i][prsIdx]) {
 				additionalPRs = append(additionalPRs, config.AdditionalPR(pr))
 			}
 		}
@@ -215,7 +211,7 @@ func jobsFromComment(comment string) []config.Job {
 			logrus.WithField("match", match).WithField("comment", comment).Error("failed to parse the comment because len(match)<2")
 			continue
 		}
-		for _, jobName := range strings.Fields(match[1]) {
+		for jobName := range strings.FieldsSeq(match[1]) {
 			ret = append(ret, config.Job{
 				Name: jobName,
 			})
@@ -240,8 +236,8 @@ func jobsFromComment(comment string) []config.Job {
 			prsIndex := pattern.SubexpIndex("prs")
 			var additionalPRs []config.AdditionalPR
 			if prsIndex >= 0 {
-				rawPRs := strings.Fields(match[prsIndex])
-				for _, pr := range rawPRs {
+				rawPRs := strings.FieldsSeq(match[prsIndex])
+				for pr := range rawPRs {
 					additionalPRs = append(additionalPRs, config.AdditionalPR(pr))
 				}
 			}
@@ -912,10 +908,8 @@ func userInRBACGroup(ctx context.Context, client ctrlruntimeclient.Client, githu
 	if err := client.Get(ctx, types.NamespacedName{Name: rbacGroup}, group); err != nil {
 		return false, fmt.Errorf("get %s: %w", rbacGroup, err)
 	}
-	for _, user := range group.Users {
-		if user == kerberosID {
-			return true, nil
-		}
+	if slices.Contains(group.Users, kerberosID) {
+		return true, nil
 	}
 	return false, nil
 }

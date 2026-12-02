@@ -14,7 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/sirupsen/logrus"
@@ -71,7 +71,7 @@ var (
 		for k := range clusterProfiles {
 			ret = append(ret, k)
 		}
-		sort.Slice(ret, func(i, j int) bool { return ret[i] < ret[j] })
+		slices.Sort(ret)
 		return
 	}()
 )
@@ -343,7 +343,7 @@ func errorRetry(msg string) {
 
 func fetchBoolWithPrompt(msg string) bool {
 	response := errorRetry
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		if i == 4 {
 			response = errorExit
 		}
@@ -364,7 +364,7 @@ func fetchBoolWithPrompt(msg string) bool {
 
 func fetchWithPrompt(msg string) string {
 	response := errorRetry
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		if i == 4 {
 			response = errorExit
 		}
@@ -387,7 +387,7 @@ var reader = bufio.NewReader(os.Stdin)
 
 func fetchOrDefaultWithPrompt(msg, def string) string {
 	response := errorRetry
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		if i == 4 {
 			response = errorExit
 		}
@@ -414,7 +414,7 @@ func fetchOrDefaultWithPrompt(msg, def string) string {
 // RepoProwConfig represents the Prow configuration for the org/repo
 // Currently we generate only the queries in tide's configuration for the new repo.
 type RepoProwConfig struct {
-	Tide TideRepoProwConfig `json:"tide,omitempty"`
+	Tide TideRepoProwConfig `json:"tide"`
 }
 
 // TideRepoProwConfig represents the tide configuration for the org/repo
@@ -526,13 +526,7 @@ Ensure that webhooks are set up for Prow to watch GitHub state.`)
 		orgPlugins := pluginConfig.Plugins[config.Org].Plugins
 		var missingPlugins []string
 		for _, originPlugin := range originPlugins {
-			found := false
-			for _, orgPlugin := range orgPlugins {
-				if originPlugin == orgPlugin {
-					found = true
-					break
-				}
-			}
+			found := slices.Contains(orgPlugins, originPlugin)
 			if !found {
 				missingPlugins = append(missingPlugins, originPlugin)
 			}

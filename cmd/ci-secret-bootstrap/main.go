@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"sort"
 	"strings"
@@ -519,10 +520,8 @@ func constructSecretsFromVault(config secretbootstrap.Config, client secrets.Rea
 
 	secretConfigWG := &sync.WaitGroup{}
 	for idx, cfg := range config.Secrets {
-		secretConfigWG.Add(1)
 
-		go func() {
-			defer secretConfigWG.Done()
+		secretConfigWG.Go(func() {
 
 			data := make(map[string][]byte)
 			var keys []string
@@ -595,9 +594,7 @@ func constructSecretsFromVault(config secretbootstrap.Config, client secrets.Rea
 					Type: secretContext.Type,
 				}
 				secret.Data = make(map[string][]byte, len(data))
-				for k, v := range data {
-					secret.Data[k] = v
-				}
+				maps.Copy(secret.Data, data)
 				secretsMapLock.Lock()
 				if _, ok := secretsByClusterAndName[secretContext.Cluster]; !ok {
 					secretsByClusterAndName[secretContext.Cluster] = map[types.NamespacedName]coreapi.Secret{}
@@ -606,7 +603,7 @@ func constructSecretsFromVault(config secretbootstrap.Config, client secrets.Rea
 				secretsMapLock.Unlock()
 			}
 
-		}()
+		})
 	}
 	secretConfigWG.Wait()
 	close(errChan)
@@ -715,7 +712,7 @@ func generateUserSecretLabels(secretKeys map[string]string) (map[string]string, 
 	if !ok {
 		return labels, nil
 	}
-	for _, label := range strings.Split(raw, ",") {
+	for label := range strings.SplitSeq(raw, ",") {
 		if strings.TrimSpace(label) == "" {
 			continue
 		}
@@ -1562,10 +1559,8 @@ func constructSecretsFromGSM(
 	wg := &sync.WaitGroup{}
 
 	for secretRef := range uniqueSecretNames {
-		wg.Add(1)
 
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 
 			resourceName := gsm.GetGSMSecretResourceName(gsmProjectConfig.ProjectIdNumber, secretRef.collection, secretRef.group, secretRef.field)
 			payload, err := gsm.GetSecretPayload(ctx, gsmClient, resourceName)
@@ -1580,7 +1575,7 @@ func constructSecretsFromGSM(
 			if err != nil {
 				errChan <- fmt.Errorf("failed to fetch secret '%s': %w", resourceName, err)
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -1701,9 +1696,7 @@ func constructSecretsFromGSM(
 				Type: target.Type,
 				Data: make(map[string][]byte, len(k8sSecretData)),
 			}
-			for k, v := range k8sSecretData {
-				secret.Data[k] = v
-			}
+			maps.Copy(secret.Data, k8sSecretData)
 			result[target.Cluster] = append(result[target.Cluster], secret)
 		}
 	}

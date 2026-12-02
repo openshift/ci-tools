@@ -32,7 +32,7 @@ func IsGobWriteCommitted(err error) bool {
 	return errors.As(err, &committedErr)
 }
 
-func ReadGob(filename string, data interface{}) error {
+func ReadGob(filename string, data any) error {
 	file, err := os.Open(filename)
 	if err != nil {
 		return err
@@ -48,11 +48,11 @@ func ReadGob(filename string, data interface{}) error {
 	return nil
 }
 
-func WriteGob(filename string, data interface{}) error {
+func WriteGob(filename string, data any) error {
 	return writeGob(filename, data, syncGobDirectory)
 }
 
-func writeGob(filename string, data interface{}, syncDirectory func(string) error) error {
+func writeGob(filename string, data any, syncDirectory func(string) error) error {
 	directory := filepath.Dir(filename)
 	temporary, err := os.CreateTemp(directory, "."+filepath.Base(filename)+".tmp-")
 	if err != nil {

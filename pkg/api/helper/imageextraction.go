@@ -3,6 +3,7 @@ package helper
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/sirupsen/logrus"
@@ -32,9 +33,7 @@ func (istm ImageStreamTagMap) String() string {
 // MergeImageStramTagMaps merges multiple ImageStreamTagMaps together
 func MergeImageStreamTagMaps(target ImageStreamTagMap, toMerge ...ImageStreamTagMap) {
 	for _, toMerge := range toMerge {
-		for k, v := range toMerge {
-			target[k] = v
-		}
+		maps.Copy(target, toMerge)
 	}
 }
 

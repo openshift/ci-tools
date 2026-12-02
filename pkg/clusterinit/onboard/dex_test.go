@@ -26,7 +26,7 @@ func TestUpdateDexConfig(t *testing.T) {
 		name          string
 		ci            clusterinstall.ClusterInstall
 		dexManifests  string
-		wantManifests map[string][]interface{}
+		wantManifests map[string][]any
 		wantErr       error
 	}{
 		{
@@ -43,7 +43,7 @@ spec:
     spec:
       containers:
       - env: []`,
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"/release/repo/clusters/app.ci/dex/manifests.yaml": {
 					appsv1.Deployment{
 						TypeMeta: v1.TypeMeta{
@@ -118,7 +118,7 @@ spec:
             secretKeyRef:
               key: "???"
               name: "???"`,
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"/release/repo/clusters/app.ci/dex/manifests.yaml": {
 					appsv1.Deployment{
 						TypeMeta: v1.TypeMeta{

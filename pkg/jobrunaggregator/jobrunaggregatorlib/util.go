@@ -263,7 +263,7 @@ func trimProwJob(prowJob *prowv1.ProwJob) {
 }
 
 // trimProwJobObject is the cache.TransformFunc form of trimProwJob
-func trimProwJobObject(obj interface{}) (interface{}, error) {
+func trimProwJobObject(obj any) (any, error) {
 	switch typed := obj.(type) {
 	case *prowv1.ProwJob:
 		trimProwJob(typed)

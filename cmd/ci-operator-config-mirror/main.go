@@ -177,10 +177,6 @@ func privatePromotionConfiguration(promotion *api.PromotionConfiguration) {
 	}
 }
 
-func strP(str string) *string {
-	return &str
-}
-
 func ciOperatorConfigsCallback(o options, configsByRepo configsByRepo, flattenedOrgs sets.Set[string]) func(rbc *api.ReleaseBuildConfiguration, repoInfo *config.Info) error {
 	return func(rbc *api.ReleaseBuildConfiguration, repoInfo *config.Info) error {
 		logger := logrus.WithFields(logrus.Fields{"org": repoInfo.Org, "repo": repoInfo.Repo, "branch": repoInfo.Branch})
@@ -205,7 +201,7 @@ func ciOperatorConfigsCallback(o options, configsByRepo configsByRepo, flattened
 		logger.Info("Processing...")
 
 		if rbc.CanonicalGoRepository == nil {
-			rbc.CanonicalGoRepository = strP(fmt.Sprintf("github.com/%s/%s", repoInfo.Org, repoInfo.Repo))
+			rbc.CanonicalGoRepository = new(fmt.Sprintf("github.com/%s/%s", repoInfo.Org, repoInfo.Repo))
 		}
 
 		if rbc.ReleaseTagConfiguration != nil {

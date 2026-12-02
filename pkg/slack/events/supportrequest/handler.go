@@ -494,7 +494,7 @@ func postMessageWithRetry(client messageClient, channelID string, options ...sla
 
 func withSlackRetry(op func() error) error {
 	var lastErr error
-	for attempt := 0; attempt < maxSlackRetryAttempts; attempt++ {
+	for attempt := range maxSlackRetryAttempts {
 		if err := op(); err != nil {
 			lastErr = err
 			var rateLimitErr *slack.RateLimitedError

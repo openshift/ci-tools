@@ -48,7 +48,7 @@ func (c client) ClusterForJob(jobName string) (string, error) {
 
 type adapter struct{}
 
-func (a adapter) format(s string, i ...interface{}) string {
+func (a adapter) format(s string, i ...any) string {
 	builder := strings.Builder{}
 	builder.WriteString(s)
 	for _, x := range i {
@@ -58,19 +58,19 @@ func (a adapter) format(s string, i ...interface{}) string {
 	return builder.String()
 }
 
-func (a adapter) Error(s string, i ...interface{}) {
+func (a adapter) Error(s string, i ...any) {
 	logrus.Error(a.format(s, i...))
 }
 
-func (a adapter) Info(s string, i ...interface{}) {
+func (a adapter) Info(s string, i ...any) {
 	logrus.Info(a.format(s, i...))
 }
 
-func (a adapter) Debug(s string, i ...interface{}) {
+func (a adapter) Debug(s string, i ...any) {
 	logrus.Debug(a.format(s, i...))
 }
 
-func (a adapter) Warn(s string, i ...interface{}) {
+func (a adapter) Warn(s string, i ...any) {
 	logrus.Warn(a.format(s, i...))
 }
 

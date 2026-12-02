@@ -92,8 +92,6 @@ func produce(clients map[string]prometheusapi.API, dataCache Cache, ignoreLatest
 	}
 	execute(func() {
 		for name, query := range queriesByMetric() {
-			name := name
-			query := query
 			logger := logrus.WithFields(logrus.Fields{
 				"version": "v2",
 				"metric":  name,
@@ -153,13 +151,11 @@ func produce(clients map[string]prometheusapi.API, dataCache Cache, ignoreLatest
 					sync: semaphore.NewWeighted(MaxSamplesPerRequest / 15),
 					wg:   &sync.WaitGroup{},
 				}
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					if err := q.execute(interrupts.Context(), metadata, until); err != nil {
 						metadata.logger.WithError(err).Error("Failed to query Prometheus.")
 					}
-				}()
+				})
 			}
 			wg.Wait()
 			if err := storeCache(dataCache, name, cache, maxDataAge, logger); err != nil {

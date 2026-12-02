@@ -173,7 +173,7 @@ func list[T any](m map[string]T, prefix string) {
 }
 
 func printTreeLevel(level uint, format string, args ...any) {
-	for i := uint(0); i < level; i++ {
+	for range level {
 		fmt.Print("  ")
 	}
 	fmt.Printf(format, args...)

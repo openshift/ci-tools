@@ -14,7 +14,7 @@ import (
 )
 
 type Provider interface {
-	GenerateManifests(ctx context.Context, log *logrus.Entry, ci *clusterinstall.ClusterInstall) (map[string][]interface{}, error)
+	GenerateManifests(ctx context.Context, log *logrus.Entry, ci *clusterinstall.ClusterInstall) (map[string][]any, error)
 }
 
 type generator struct {
@@ -38,9 +38,9 @@ func (s *generator) Patches() []cinitmanifest.Patch {
 	return s.clusterInstall.Onboard.MachineSet.Patches
 }
 
-func (s *generator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
+func (s *generator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
 	manifestsPath := onboard.MachineSetManifestsPath(s.clusterInstall.Onboard.ReleaseRepo, s.clusterInstall.ClusterName)
-	pathToManifests := make(map[string][]interface{})
+	pathToManifests := make(map[string][]any)
 
 	manifests, err := s.provider.GenerateManifests(ctx, log, s.clusterInstall)
 	if err != nil {
@@ -50,19 +50,19 @@ func (s *generator) Generate(ctx context.Context, log *logrus.Entry) (map[string
 	for name, manifest := range manifests {
 		pathToManifests[path.Join(manifestsPath, name)] = manifest
 	}
-	pathToManifests[path.Join(manifestsPath, "clusterautoscaler.yaml")] = []interface{}{s.clusterAutoscalerManifest()}
+	pathToManifests[path.Join(manifestsPath, "clusterautoscaler.yaml")] = []any{s.clusterAutoscalerManifest()}
 
 	return pathToManifests, nil
 }
 
-func (s *generator) clusterAutoscalerManifest() map[string]interface{} {
-	return map[string]interface{}{
+func (s *generator) clusterAutoscalerManifest() map[string]any {
+	return map[string]any{
 		"apiVersion": "autoscaling.openshift.io/v1",
 		"kind":       "ClusterAutoscaler",
-		"metadata": map[string]interface{}{
+		"metadata": map[string]any{
 			"name": "default",
 		},
-		"spec": map[string]interface{}{
+		"spec": map[string]any{
 			"maxNodeProvisionTime": "30m",
 			"podPriorityThreshold": -10,
 		},

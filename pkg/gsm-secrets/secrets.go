@@ -28,8 +28,8 @@ func ClassifySecret(secretName string) SecretType {
 // Supports both 2-level (collection__field) and 3-level (collection__group__field) hierarchies.
 func ExtractCollectionFromSecretName(secretName string) string {
 	// Special case: index secrets (collection____index)
-	if strings.HasSuffix(secretName, IndexSecretSuffix) {
-		collection := strings.TrimSuffix(secretName, IndexSecretSuffix)
+	if before, ok := strings.CutSuffix(secretName, IndexSecretSuffix); ok {
+		collection := before
 		if collection != "" && validation.ValidateCollectionName(collection) {
 			return collection
 		}

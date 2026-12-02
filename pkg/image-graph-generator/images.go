@@ -113,14 +113,14 @@ func (o *Operator) addImageRef(image *ImageRef) error {
 	}
 
 	if len(image.Branches) > 0 {
-		input["branches"] = map[string]interface{}{
+		input["branches"] = map[string]any{
 			"id": image.Branches[0].ID,
 		}
 	}
 
-	var parents []interface{}
+	var parents []any
 	for _, parent := range image.Parents {
-		p := map[string]interface{}{
+		p := map[string]any{
 			"name":           parent.Name,
 			"imageStreamRef": parent.ImageStreamRef,
 			"namespace":      parent.Namespace,
@@ -141,7 +141,7 @@ func (o *Operator) addImageRef(image *ImageRef) error {
 		input["parents"] = parents
 	}
 
-	vars := map[string]interface{}{
+	vars := map[string]any{
 		"input": []AddImageInput{input},
 	}
 
@@ -177,14 +177,14 @@ func (o *Operator) updateImageRef(newImage *ImageRef, id string) error {
 		patch["source"] = newImage.Source
 	}
 	if len(newImage.Branches) > 0 {
-		patch["branches"] = map[string]interface{}{
+		patch["branches"] = map[string]any{
 			"id": newImage.Branches[0].ID,
 		}
 	}
 
-	var parents []interface{}
+	var parents []any
 	for _, parent := range newImage.Parents {
-		p := map[string]interface{}{
+		p := map[string]any{
 			"name":           parent.Name,
 			"imageStreamRef": parent.ImageStreamRef,
 			"namespace":      parent.Namespace,
@@ -206,7 +206,7 @@ func (o *Operator) updateImageRef(newImage *ImageRef, id string) error {
 		patch["parents"] = parents
 	}
 
-	vars := map[string]interface{}{"input": UpdateImageInput{"set": patch, "filter": ImageFilter{"id": id}}}
+	vars := map[string]any{"input": UpdateImageInput{"set": patch, "filter": ImageFilter{"id": id}}}
 	if err := o.c.Mutate(context.Background(), &m, vars); err != nil {
 		return err
 	}

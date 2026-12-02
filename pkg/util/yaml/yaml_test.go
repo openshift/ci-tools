@@ -14,30 +14,30 @@ import (
 func TestMarshalMultidoc(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
-		objs          []interface{}
+		objs          []any
 		marshaler     citoolsyaml.Marshaler
 		wantYamlBytes []byte
 		wantErr       error
 	}{
 		{
 			name: "k8syaml: multiple objects success",
-			objs: []interface{}{
-				map[string]interface{}{"foo": "bar"},
-				map[string]interface{}{"super": "duper"},
+			objs: []any{
+				map[string]any{"foo": "bar"},
+				map[string]any{"super": "duper"},
 			},
 			marshaler:     k8syaml.Marshal,
 			wantYamlBytes: []byte("foo: bar\n---\nsuper: duper\n"),
 		},
 		{
 			name:          "k8syaml: single object success",
-			objs:          []interface{}{map[string]interface{}{"foo": "bar"}},
+			objs:          []any{map[string]any{"foo": "bar"}},
 			marshaler:     k8syaml.Marshal,
 			wantYamlBytes: []byte("foo: bar\n"),
 		},
 		{
 			name:      "k8syaml: failure",
-			objs:      []interface{}{map[string]interface{}{"foo": "bar"}},
-			marshaler: func(i interface{}) ([]byte, error) { return nil, errors.New("fake") },
+			objs:      []any{map[string]any{"foo": "bar"}},
+			marshaler: func(i any) ([]byte, error) { return nil, errors.New("fake") },
 			wantErr:   errors.New("fake"),
 		},
 	} {

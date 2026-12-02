@@ -105,7 +105,7 @@ func (c context) addIndex(i int) *context {
 	return &c
 }
 
-func (c *context) errorf(format string, args ...interface{}) error {
+func (c *context) errorf(format string, args ...any) error {
 	return c.field.errorf(format, args...)
 }
 

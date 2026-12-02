@@ -132,7 +132,7 @@ func (c *client) Acquire(rtype string, n uint, ctx context.Context, cancel conte
 	defer cancelAcquire()
 	var ret []string
 	// TODO `m` processes may fight for the last `m * n` remaining leases
-	for i := uint(0); i < n; i++ {
+	for range n {
 		r, err := c.boskos.AcquireWaitWithPriority(ctx, rtype, freeState, leasedState, c.opts.randID())
 		if err != nil {
 			return nil, err
@@ -147,7 +147,7 @@ func (c *client) Acquire(rtype string, n uint, ctx context.Context, cancel conte
 
 func (c *client) AcquireIfAvailableImmediately(rtype string, n uint, cancel context.CancelFunc) ([]string, error) {
 	var ret []string
-	for i := uint(0); i < n; i++ {
+	for range n {
 		r, err := c.boskos.Acquire(rtype, freeState, leasedState)
 		if err != nil {
 			return nil, err

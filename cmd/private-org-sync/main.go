@@ -213,7 +213,7 @@ func getRemoteBranchHeads(logger *logrus.Entry, git gitFunc, repoDir, remote str
 		return heads, nil
 	}
 
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) != 2 {
 			return nil, fmt.Errorf("unexpected ls-remote output line: %s", line)

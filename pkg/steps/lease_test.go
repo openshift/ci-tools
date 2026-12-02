@@ -12,7 +12,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/diff"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/boskos/common"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakectrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -373,7 +372,7 @@ func TestAcquireLeases(t *testing.T) {
 							"k1": []byte("v1"),
 							"k2": []byte("v2"),
 						},
-						Immutable: ptr.To(true),
+						Immutable: new(true),
 					},
 				},
 			},
@@ -454,7 +453,7 @@ func TestAcquireLeases(t *testing.T) {
 							"k1": []byte("v1"),
 							"k2": []byte("v2"),
 						},
-						Immutable: ptr.To(true),
+						Immutable: new(true),
 					},
 				},
 			},
@@ -553,7 +552,7 @@ func TestAcquireLeases(t *testing.T) {
 							api.STSHubRoleARNSecretKey:    []byte("arn:aws:iam::111:role/hub"),
 							api.STSTargetRoleARNSecretKey: []byte("arn:aws:iam::222:role/target"),
 						},
-						Immutable: ptr.To(true),
+						Immutable: new(true),
 					},
 				},
 			},
@@ -629,7 +628,7 @@ func TestAcquireLeases(t *testing.T) {
 							api.STSHubRoleARNSecretKey:    []byte("arn:aws:iam::111:role/hub"),
 							api.STSTargetRoleARNSecretKey: []byte("arn:aws:iam::222:role/target"),
 						},
-						Immutable: ptr.To(true),
+						Immutable: new(true),
 					},
 				},
 			},
@@ -726,7 +725,7 @@ func TestAcquireLeases(t *testing.T) {
 							api.STSHubRoleARNSecretKey:    []byte("arn:aws:iam::111:role/hub"),
 							api.STSTargetRoleARNSecretKey: []byte("arn:aws:iam::222:role/target"),
 						},
-						Immutable: ptr.To(true),
+						Immutable: new(true),
 					},
 				},
 			},
@@ -802,7 +801,7 @@ func TestAcquireLeases(t *testing.T) {
 							"k1": []byte("v1"),
 							"k2": []byte("v2"),
 						},
-						Immutable: ptr.To(true),
+						Immutable: new(true),
 					},
 				},
 			},

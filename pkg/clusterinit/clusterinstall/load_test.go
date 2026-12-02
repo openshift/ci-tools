@@ -9,8 +9,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/openshift/ci-tools/pkg/clusterinit/types/aws"
 	"github.com/openshift/ci-tools/pkg/clusterinit/types/gcp"
 )
@@ -31,11 +29,11 @@ func TestLoad(t *testing.T) {
 				InstallBase: path.Join("testdata", "load"),
 				Provision:   Provision{AWS: &aws.Provision{}},
 				Onboard: Onboard{
-					OSD:                      ptr.To(true),
-					Hosted:                   ptr.To(true),
-					Unmanaged:                ptr.To(true),
-					UseTokenFileInKubeconfig: ptr.To(true),
-					Multiarch:                ptr.To(false),
+					OSD:                      new(true),
+					Hosted:                   new(true),
+					Unmanaged:                new(true),
+					UseTokenFileInKubeconfig: new(true),
+					Multiarch:                new(false),
 				},
 			},
 		},
@@ -52,11 +50,11 @@ func TestLoad(t *testing.T) {
 				Provision:   Provision{AWS: &aws.Provision{}},
 				Onboard: Onboard{
 					ReleaseRepo:              "/release/repo",
-					OSD:                      ptr.To(true),
-					Hosted:                   ptr.To(true),
-					Unmanaged:                ptr.To(true),
-					UseTokenFileInKubeconfig: ptr.To(true),
-					Multiarch:                ptr.To(false),
+					OSD:                      new(true),
+					Hosted:                   new(true),
+					Unmanaged:                new(true),
+					UseTokenFileInKubeconfig: new(true),
+					Multiarch:                new(false),
 				},
 			},
 		},
@@ -107,11 +105,11 @@ func TestLoadFromDir(t *testing.T) {
 					InstallBase: path.Join("testdata", "load-from-dir", "dir1"),
 					Provision:   Provision{AWS: &aws.Provision{}},
 					Onboard: Onboard{
-						OSD:                      ptr.To(true),
-						Hosted:                   ptr.To(true),
-						Unmanaged:                ptr.To(true),
-						UseTokenFileInKubeconfig: ptr.To(true),
-						Multiarch:                ptr.To(false),
+						OSD:                      new(true),
+						Hosted:                   new(true),
+						Unmanaged:                new(true),
+						UseTokenFileInKubeconfig: new(true),
+						Multiarch:                new(false),
 					},
 				},
 				"bar": {
@@ -119,11 +117,11 @@ func TestLoadFromDir(t *testing.T) {
 					InstallBase: path.Join("testdata", "load-from-dir", "dir1"),
 					Provision:   Provision{GCP: &gcp.Provision{}},
 					Onboard: Onboard{
-						OSD:                      ptr.To(true),
-						Hosted:                   ptr.To(true),
-						Unmanaged:                ptr.To(true),
-						UseTokenFileInKubeconfig: ptr.To(true),
-						Multiarch:                ptr.To(false),
+						OSD:                      new(true),
+						Hosted:                   new(true),
+						Unmanaged:                new(true),
+						UseTokenFileInKubeconfig: new(true),
+						Multiarch:                new(false),
 					},
 				},
 			},
@@ -142,11 +140,11 @@ func TestLoadFromDir(t *testing.T) {
 					Provision:   Provision{AWS: &aws.Provision{}},
 					Onboard: Onboard{
 						ReleaseRepo:              "/release/repo",
-						OSD:                      ptr.To(true),
-						Hosted:                   ptr.To(true),
-						Unmanaged:                ptr.To(true),
-						UseTokenFileInKubeconfig: ptr.To(true),
-						Multiarch:                ptr.To(false),
+						OSD:                      new(true),
+						Hosted:                   new(true),
+						Unmanaged:                new(true),
+						UseTokenFileInKubeconfig: new(true),
+						Multiarch:                new(false),
 					},
 				},
 				"bar": {
@@ -155,11 +153,11 @@ func TestLoadFromDir(t *testing.T) {
 					Provision:   Provision{GCP: &gcp.Provision{}},
 					Onboard: Onboard{
 						ReleaseRepo:              "/release/repo",
-						OSD:                      ptr.To(true),
-						Hosted:                   ptr.To(true),
-						Unmanaged:                ptr.To(true),
-						UseTokenFileInKubeconfig: ptr.To(true),
-						Multiarch:                ptr.To(false),
+						OSD:                      new(true),
+						Hosted:                   new(true),
+						Unmanaged:                new(true),
+						UseTokenFileInKubeconfig: new(true),
+						Multiarch:                new(false),
 					},
 				},
 			},

@@ -159,7 +159,7 @@ func TestGetClonesHandler(t *testing.T) {
 		name              string
 		params            map[string]int
 		statusCode        int
-		data              interface{}
+		data              any
 		tmplt             *template.Template
 		allTargetVersions []string
 	}{
@@ -270,7 +270,7 @@ func TestCreateCloneHandler(t *testing.T) {
 		name              string
 		params            map[string]string
 		statusCode        int
-		data              interface{}
+		data              any
 		tmplt             *template.Template
 		pageTitle         string
 		existingBugs      map[int]bugzilla.Bug

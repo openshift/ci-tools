@@ -98,7 +98,7 @@ func TestGeneratePods(t *testing.T) {
 							From:     "image1",
 							Commands: "command1",
 						}, {
-							As: "step2", From: "stable-initial:installer", Commands: "command2", RunAsScript: ptr.To(true),
+							As: "step2", From: "stable-initial:installer", Commands: "command2", RunAsScript: new(true),
 						}, {
 							As: "step3", From: "src", Commands: "command3", DNSConfig: &api.StepDNSConfig{
 								Nameservers: []string{"nameserver1", "nameserver2"},

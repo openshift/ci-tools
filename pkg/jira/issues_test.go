@@ -179,7 +179,7 @@ func TestSetActivityTypeFieldNoKey(t *testing.T) {
 func TestActivityTypeOptionID(t *testing.T) {
 	fields := tcontainer.NewMarshalMap()
 	fields["customfield_12345"] = tcontainer.NewMarshalMap()
-	fields["customfield_12345"].(tcontainer.MarshalMap)["allowedValues"] = []interface{}{
+	fields["customfield_12345"].(tcontainer.MarshalMap)["allowedValues"] = []any{
 		tcontainer.MarshalMap{"id": "20000", "value": "Other"},
 		tcontainer.MarshalMap{"id": "20001", "value": activityTypeValue},
 	}

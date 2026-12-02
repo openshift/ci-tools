@@ -2,6 +2,7 @@ package registry
 
 import (
 	"fmt"
+	"maps"
 
 	utilerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -249,12 +250,8 @@ func mergeMaps(dst map[string]string, src map[string]string) map[string]string {
 		return nil
 	}
 	ret := map[string]string{}
-	for k, v := range dst {
-		ret[k] = v
-	}
-	for k, v := range src {
-		ret[k] = v
-	}
+	maps.Copy(ret, dst)
+	maps.Copy(ret, src)
 	return ret
 }
 

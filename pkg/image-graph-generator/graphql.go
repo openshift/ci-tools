@@ -18,18 +18,18 @@ type ImageInput struct {
 }
 
 type Image struct {
-	ID             string                 `json:"id,omitempty"`
-	Name           string                 `json:"name,omitempty"`
-	ImageStreamRef string                 `json:"imageStreamRef,omitempty"`
-	Namespace      string                 `json:"namespace,omitempty"`
-	FromRoot       bool                   `json:"fromRoot,omitempty"`
-	Source         string                 `json:"source,omitempty"`
-	Branches       map[string]interface{} `json:"branches,omitempty"`
-	Parent         *Image                 `json:"parent,omitempty"`
-	Children       []Image                `json:"children,omitempty"`
+	ID             string         `json:"id,omitempty"`
+	Name           string         `json:"name,omitempty"`
+	ImageStreamRef string         `json:"imageStreamRef,omitempty"`
+	Namespace      string         `json:"namespace,omitempty"`
+	FromRoot       bool           `json:"fromRoot,omitempty"`
+	Source         string         `json:"source,omitempty"`
+	Branches       map[string]any `json:"branches,omitempty"`
+	Parent         *Image         `json:"parent,omitempty"`
+	Children       []Image        `json:"children,omitempty"`
 }
 
-type AddImageInput map[string]interface{}
-type UpdateImageInput map[string]interface{}
-type ImagePatch map[string]interface{}
-type ImageFilter map[string]interface{}
+type AddImageInput map[string]any
+type UpdateImageInput map[string]any
+type ImagePatch map[string]any
+type ImageFilter map[string]any

@@ -52,7 +52,7 @@ func TestRecommendationValue(t *testing.T) {
 			sampleCount: 5,
 			sampleValue: 2.5,
 			quantile:    0.8,
-			want:        ptr(2.6),
+			want:        new(2.6),
 		},
 		{
 			name:     "empty histogram",
@@ -63,7 +63,7 @@ func TestRecommendationValue(t *testing.T) {
 			sampleCount: 20,
 			sampleValue: 0.5,
 			quantile:    0.8,
-			want:        ptr(0.508),
+			want:        new(0.508),
 		},
 		{
 			name:        "nan samples only",
@@ -207,7 +207,7 @@ func TestRecommendationPeakValue(t *testing.T) {
 			sampleCount: 20,
 			sampleValue: 0.5,
 			spikeValue:  5,
-			want:        ptr(5.1),
+			want:        new(5.1),
 		},
 		{
 			name: "empty histogram",
@@ -252,7 +252,7 @@ func TestRecommendationPeakValue(t *testing.T) {
 func TestCPUPeakQuantityFromHistogram(t *testing.T) {
 	cpuCap := *resource.NewQuantity(10, resource.DecimalSI)
 	hist := circonusllhist.New()
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		if err := hist.RecordValue(0.5); err != nil {
 			t.Fatalf("RecordValue: %v", err)
 		}
@@ -274,7 +274,7 @@ func TestMemoryPeakQuantityFromHistogram(t *testing.T) {
 	memoryCap := resource.MustParse("20Gi")
 	hist := circonusllhist.New()
 	spikeBytes := float64(30 * 1024 * 1024 * 1024)
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		if err := hist.RecordValue(1e8); err != nil {
 			t.Fatalf("RecordValue: %v", err)
 		}
@@ -295,10 +295,6 @@ func TestMemoryPeakQuantityFromHistogram(t *testing.T) {
 	if capped != nil && capped.Memory().Cmp(memoryCap) > 0 {
 		t.Fatalf("request helper should cap at %v, got %v", memoryCap, capped.Memory())
 	}
-}
-
-func ptr(v float64) *float64 {
-	return &v
 }
 
 func TestCPURequestQuantityFromHistogram_rejectsBelowMinimum(t *testing.T) {
@@ -361,7 +357,7 @@ func TestDigestRecommendations_replacesPerResourceSnapshot(t *testing.T) {
 	meta := podscaler.FullMetadata{Container: "test"}
 	fp := model.Fingerprint(7)
 	inner := circonusllhist.New(circonusllhist.NoLookup())
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		if err := inner.RecordValue(1e8); err != nil {
 			t.Fatalf("RecordValue: %v", err)
 		}

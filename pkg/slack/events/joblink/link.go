@@ -166,7 +166,7 @@ func Handler(client messagePoster, config JobGetter, gcsClient *storage.Client) 
 
 func rehearsalFromName(name string) (string, string) {
 	var rehearsalPR string
-	if trimmed := strings.TrimPrefix(name, "rehearse-"); trimmed != name {
+	if trimmed, ok := strings.CutPrefix(name, "rehearse-"); ok {
 		idx := strings.Index(trimmed, "-")
 		rehearsalPR = trimmed[:idx]
 		name = trimmed[idx+1:]
@@ -325,7 +325,7 @@ func extractInfo(event *slackevents.EventsAPIEvent) ([]jobInfo, error) {
 		return nil, errors.New("could not get blocks from event data")
 	}
 
-	infos := map[jobInfo]interface{}{}
+	infos := map[jobInfo]any{}
 	for _, block := range data.Blocks {
 		for _, element := range block.Elements {
 			for _, subElement := range element.Elements {

@@ -144,17 +144,18 @@ func getContactedHelpdeskResponse(botId, reviewRequestWorkflowID, user string) [
 
 func getDocsLinks(keywords map[string]string) []slack.Block {
 	var blocks []slack.Block
-	docLinks := ":bulb: It looks like you are asking about a few known topics. Have you checked these pages:"
+	var docLinks strings.Builder
+	docLinks.WriteString(":bulb: It looks like you are asking about a few known topics. Have you checked these pages:")
 
 	for name, link := range keywords {
-		docLinks += fmt.Sprintf("\n• <%s|%s>", link, name)
+		docLinks.WriteString(fmt.Sprintf("\n• <%s|%s>", link, name))
 	}
 
 	blocks = append(blocks, &slack.SectionBlock{
 		Type: slack.MBTSection,
 		Text: &slack.TextBlockObject{
 			Type: slack.MarkdownType,
-			Text: docLinks,
+			Text: docLinks.String(),
 		},
 	})
 

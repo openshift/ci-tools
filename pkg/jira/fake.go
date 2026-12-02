@@ -2,6 +2,7 @@ package jira
 
 import (
 	"errors"
+	"maps"
 	"testing"
 
 	"github.com/andygrunwald/go-jira"
@@ -53,17 +54,13 @@ type Fake struct {
 // SetCloseBehavior configures expected CloseIssue calls and responses.
 func (f *Fake) SetCloseBehavior(behavior map[CloseIssueRequest]CloseIssueResponse) {
 	f.closeBehavior = make(map[CloseIssueRequest]CloseIssueResponse, len(behavior))
-	for request, response := range behavior {
-		f.closeBehavior[request] = response
-	}
+	maps.Copy(f.closeBehavior, behavior)
 }
 
 // SetStatusBehavior configures expected SetIssueStatus calls and responses.
 func (f *Fake) SetStatusBehavior(behavior map[SetIssueStatusRequest]SetIssueStatusResponse) {
 	f.statusBehavior = make(map[SetIssueStatusRequest]SetIssueStatusResponse, len(behavior))
-	for request, response := range behavior {
-		f.statusBehavior[request] = response
-	}
+	maps.Copy(f.statusBehavior, behavior)
 }
 
 // FileIssue files the issue using injected behavior

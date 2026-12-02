@@ -26,12 +26,12 @@ func TestImageStreamTagMapper(t *testing.T) {
 	}
 	testCases := []struct {
 		name             string
-		event            func() interface{}
+		event            func() any
 		expectedRequests []string
 	}{
 		{
 			name: "Create returns all tags",
-			event: func() interface{} {
+			event: func() any {
 				imageStream := &imagev1.ImageStream{
 					ObjectMeta: metav1.ObjectMeta{
 						Namespace: "namespace",
@@ -52,7 +52,7 @@ func TestImageStreamTagMapper(t *testing.T) {
 		},
 		{
 			name: "Update only returns changed tags",
-			event: func() interface{} {
+			event: func() any {
 				imageStreamOld := &imagev1.ImageStream{
 					ObjectMeta: metav1.ObjectMeta{
 						Namespace: "namespace",
@@ -78,7 +78,7 @@ func TestImageStreamTagMapper(t *testing.T) {
 		},
 		{
 			name: "Delete returns all tags",
-			event: func() interface{} {
+			event: func() any {
 				imageStream := &imagev1.ImageStream{
 					ObjectMeta: metav1.ObjectMeta{
 						Namespace: "namespace",
@@ -99,7 +99,7 @@ func TestImageStreamTagMapper(t *testing.T) {
 		},
 		{
 			name: "Generic returns all tags",
-			event: func() interface{} {
+			event: func() any {
 				ImageStram := &imagev1.ImageStream{
 					ObjectMeta: metav1.ObjectMeta{
 						Namespace: "namespace",
@@ -120,7 +120,7 @@ func TestImageStreamTagMapper(t *testing.T) {
 		},
 		{
 			name: "DeletionTimestamp is defined: returns all tags",
-			event: func() interface{} {
+			event: func() any {
 				imageStreamOld := &imagev1.ImageStream{
 					ObjectMeta: metav1.ObjectMeta{
 						Namespace: "namespace",
@@ -148,7 +148,7 @@ func TestImageStreamTagMapper(t *testing.T) {
 		},
 		{
 			name: "isTag is soft-deleted: only deleted tags",
-			event: func() interface{} {
+			event: func() any {
 				imageStreamOld := &imagev1.ImageStream{
 					ObjectMeta: metav1.ObjectMeta{
 						Namespace: "namespace",

@@ -152,7 +152,7 @@ type ControlStatus struct {
 	Generation        uint64                          `json:"generation,omitempty"`
 	PolicyInputDigest string                          `json:"policyInputDigest,omitempty"`
 	SnapshotChecksum  string                          `json:"snapshotChecksum,omitempty"`
-	GeneratedAt       time.Time                       `json:"generatedAt,omitempty"`
+	GeneratedAt       time.Time                       `json:"generatedAt"`
 	Cluster           string                          `json:"cluster,omitempty"`
 	ClusterInfo       *ClusterInfo                    `json:"clusterInfo,omitempty"`
 	EffectiveCapacity *int                            `json:"effectiveCapacity,omitempty"`
@@ -398,7 +398,7 @@ func reconcileCanceledOnly(err error) bool {
 	}
 }
 
-func stableID(prefix string, value interface{}) (string, error) {
+func stableID(prefix string, value any) (string, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return "", err
@@ -866,7 +866,7 @@ func bearerTokenAuthorized(request *http.Request, token func() []byte) bool {
 	return expected != "" && len(provided) == len(expected) && subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
-func writeJSON(writer http.ResponseWriter, status int, value interface{}) {
+func writeJSON(writer http.ResponseWriter, status int, value any) {
 	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(status)
 	_ = json.NewEncoder(writer).Encode(value)
@@ -999,7 +999,7 @@ func NewControlClient(baseURL string, token func() []byte) *ControlClient {
 	return &ControlClient{baseURL: strings.TrimSuffix(baseURL, "/"), token: token, client: &http.Client{Timeout: 30 * time.Second}}
 }
 
-func (c *ControlClient) request(ctx context.Context, method, path string, input, output interface{}) error {
+func (c *ControlClient) request(ctx context.Context, method, path string, input, output any) error {
 	if c.token == nil {
 		return errors.New("dispatcher control token source is nil")
 	}

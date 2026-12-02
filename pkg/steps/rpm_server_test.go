@@ -8,7 +8,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/utils/ptr"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakectrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	prowapi "sigs.k8s.io/prow/pkg/apis/prowjobs/v1"
@@ -37,7 +36,7 @@ func TestEnsureRPMRepoDeployment(t *testing.T) {
 					Name:      RPMRepoName,
 				},
 				Spec: appsapi.DeploymentSpec{
-					Replicas: ptr.To(int32(1)),
+					Replicas: new(int32(1)),
 					Selector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{AppLabel: RPMRepoName},
 					},
@@ -60,7 +59,7 @@ func TestEnsureRPMRepoDeployment(t *testing.T) {
 					Name:      RPMRepoName,
 				},
 				Spec: appsapi.DeploymentSpec{
-					Replicas: ptr.To(int32(1)),
+					Replicas: new(int32(1)),
 					Selector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{AppLabel: RPMRepoName},
 					},
@@ -86,7 +85,7 @@ func TestEnsureRPMRepoDeployment(t *testing.T) {
 					Name:      RPMRepoName,
 				},
 				Spec: appsapi.DeploymentSpec{
-					Replicas: ptr.To(int32(1)),
+					Replicas: new(int32(1)),
 					Selector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{AppLabel: RPMRepoName},
 					},
@@ -109,7 +108,7 @@ func TestEnsureRPMRepoDeployment(t *testing.T) {
 					Name:      RPMRepoName,
 				},
 				Spec: appsapi.DeploymentSpec{
-					Replicas: ptr.To(int32(1)),
+					Replicas: new(int32(1)),
 					Selector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{AppLabel: RPMRepoName},
 					},
@@ -132,7 +131,7 @@ func TestEnsureRPMRepoDeployment(t *testing.T) {
 					Name:      RPMRepoName,
 				},
 				Spec: appsapi.DeploymentSpec{
-					Replicas: ptr.To(int32(1)),
+					Replicas: new(int32(1)),
 					Selector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{AppLabel: RPMRepoName},
 					},
@@ -158,7 +157,7 @@ func TestEnsureRPMRepoDeployment(t *testing.T) {
 					Name:      RPMRepoName,
 				},
 				Spec: appsapi.DeploymentSpec{
-					Replicas: ptr.To(int32(1)),
+					Replicas: new(int32(1)),
 					Selector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{AppLabel: RPMRepoName},
 					},
@@ -181,7 +180,7 @@ func TestEnsureRPMRepoDeployment(t *testing.T) {
 					Name:      RPMRepoName,
 				},
 				Spec: appsapi.DeploymentSpec{
-					Replicas: ptr.To(int32(1)),
+					Replicas: new(int32(1)),
 					Selector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{AppLabel: RPMRepoName},
 					},
@@ -204,7 +203,7 @@ func TestEnsureRPMRepoDeployment(t *testing.T) {
 					Name:      RPMRepoName,
 				},
 				Spec: appsapi.DeploymentSpec{
-					Replicas: ptr.To(int32(1)),
+					Replicas: new(int32(1)),
 					Selector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{AppLabel: RPMRepoName},
 					},

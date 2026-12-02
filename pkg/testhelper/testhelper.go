@@ -83,7 +83,7 @@ func golden(t *testing.T, opts *Options) (string, error) {
 // by setting the UPDATE env var.
 // If output is not a []byte or string, it will get serialized as yaml prior to the comparison.
 // The fixtures are stored in $PWD/testdata/prefix${testName}.yaml
-func CompareWithFixture(t *testing.T, output interface{}, opts ...Option) {
+func CompareWithFixture(t *testing.T, output any, opts ...Option) {
 	t.Helper()
 	options := &Options{
 		Extension: ".yaml",
@@ -146,11 +146,11 @@ func sanitizeFilename(s string) string {
 var (
 	// EquateErrorMessage reports errors to be equal if both are nil
 	// or both have the same message.
-	EquateErrorMessage = cmp.FilterValues(func(x, y interface{}) bool {
+	EquateErrorMessage = cmp.FilterValues(func(x, y any) bool {
 		_, ok1 := x.(error)
 		_, ok2 := y.(error)
 		return ok1 && ok2
-	}, cmp.Comparer(func(x, y interface{}) bool {
+	}, cmp.Comparer(func(x, y any) bool {
 		xe := x.(error)
 		ye := y.(error)
 		if xe == nil || ye == nil {
@@ -190,7 +190,7 @@ func CleanRVAndTypeMeta(r runtime.Object) {
 	}
 }
 
-func Diff(t *testing.T, name string, x, y interface{}, opts ...cmp.Option) {
+func Diff(t *testing.T, name string, x, y any, opts ...cmp.Option) {
 	t.Helper()
 	if diff := cmp.Diff(x, y, opts...); diff != "" {
 		t.Errorf("unexpected %s: %s", name, diff)

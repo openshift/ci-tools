@@ -365,15 +365,13 @@ func TestDispatcherQueueTimeout(t *testing.T) {
 
 	dropped := make(chan string, 1)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		d.dispatch(logger, func() {
 			t.Error("handler should not have run after queue timeout")
 		}, func(reason string) {
 			dropped <- reason
 		})
-	}()
+	})
 
 	select {
 	case reason := <-dropped:

@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -441,11 +442,8 @@ func injectPrivateTriggers(triggers *[]plugins.Trigger, orgRepos orgReposWithOff
 		repos := orgRepos[org]
 		var orgTrigger *plugins.Trigger
 		for i := range *triggers {
-			for _, repo := range (*triggers)[i].Repos {
-				if repo == org {
-					orgTrigger = &(*triggers)[i]
-					break
-				}
+			if slices.Contains((*triggers)[i].Repos, org) {
+				orgTrigger = &(*triggers)[i]
 			}
 			if orgTrigger != nil {
 				break

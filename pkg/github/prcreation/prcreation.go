@@ -371,7 +371,7 @@ func formatAssigneeCC(assigneeCSV string) string {
 		return ""
 	}
 	var mentions []string
-	for _, a := range strings.Split(assigneeCSV, ",") {
+	for a := range strings.SplitSeq(assigneeCSV, ",") {
 		a = strings.TrimSpace(a)
 		if a != "" {
 			mentions = append(mentions, "@"+a)

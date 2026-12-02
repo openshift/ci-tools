@@ -2,7 +2,8 @@ package util
 
 import (
 	"cmp"
-	"sort"
+	"maps"
+	"slices"
 
 	"golang.org/x/exp/constraints"
 )
@@ -15,9 +16,7 @@ func Zero[T any]() (_ T) {
 // CopyMap creates a new map copying all key/values from its argument
 func CopyMap[K comparable, V any](m map[K]V) map[K]V {
 	ret := make(map[K]V, len(m))
-	for k, v := range m {
-		ret[k] = v
-	}
+	maps.Copy(ret, m)
 	return ret
 }
 
@@ -39,7 +38,7 @@ func DefSlice[T any](slice []T, def []T) []T {
 
 // SortSlice is a generic version of sort.Slice
 func SortSlice[T cmp.Ordered](s []T) {
-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
+	slices.Sort(s)
 }
 
 // Keys returns a slice with the keys in `m` in unspecified order
@@ -60,12 +59,7 @@ func SortedKeys[K cmp.Ordered, V any](m map[K]V) (ret []K) {
 
 // Contains performs a linear search on `s` looking for `x`.
 func Contains[T comparable](s []T, x T) bool {
-	for _, y := range s {
-		if x == y {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s, x)
 }
 
 // RemoveIf retains only elements which are not selected by a predicate

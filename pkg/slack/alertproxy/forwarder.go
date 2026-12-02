@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -188,12 +189,7 @@ func authenticatedUser(callback *slackevents.EventsAPIEvent, userID string) bool
 	if !ok {
 		return false
 	}
-	for _, authenticatedUserID := range outer.AuthedUsers {
-		if authenticatedUserID == userID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(outer.AuthedUsers, userID)
 }
 
 func eventID(callback *slackevents.EventsAPIEvent) string {

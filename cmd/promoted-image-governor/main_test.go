@@ -78,8 +78,8 @@ func TestTagsToDelete(t *testing.T) {
 		promotedTags                         []api.ImageStreamTagReference
 		toIgnore                             []*regexp.Regexp
 		imageStreamRefs                      []releaseconfig.ImageStreamRef
-		expectedTagsToDelete                 map[api.ImageStreamTagReference]interface{}
-		expectedImageStreamsWithPromotedTags map[ctrlruntimeclient.ObjectKey]interface{}
+		expectedTagsToDelete                 map[api.ImageStreamTagReference]any
+		expectedImageStreamsWithPromotedTags map[ctrlruntimeclient.ObjectKey]any
 		expectedError                        error
 	}{
 		{
@@ -112,7 +112,7 @@ func TestTagsToDelete(t *testing.T) {
 					ExcludeTags: []string{"machine-os-content"},
 				},
 			},
-			expectedTagsToDelete: map[api.ImageStreamTagReference]interface{}{
+			expectedTagsToDelete: map[api.ImageStreamTagReference]any{
 				{
 					Namespace: "ci",
 					Name:      "some-tool",
@@ -129,7 +129,7 @@ func TestTagsToDelete(t *testing.T) {
 					Tag:       "machine-os-content",
 				}: nil,
 			},
-			expectedImageStreamsWithPromotedTags: map[ctrlruntimeclient.ObjectKey]interface{}{
+			expectedImageStreamsWithPromotedTags: map[ctrlruntimeclient.ObjectKey]any{
 				{Namespace: "ci", Name: "some-tool"}: nil,
 				{Namespace: "ocp", Name: "4.8"}:      nil,
 				{Namespace: "origin", Name: "4.8"}:   nil,
@@ -375,7 +375,7 @@ func TestDeleteTagsOnBuildFarm(t *testing.T) {
 		name                         string
 		appCIClient                  ctrlruntimeclient.Client
 		buildClusterClients          map[string]ctrlruntimeclient.Client
-		imageStreamsWithPromotedTags map[ctrlruntimeclient.ObjectKey]interface{}
+		imageStreamsWithPromotedTags map[ctrlruntimeclient.ObjectKey]any
 		dryRun                       bool
 		expected                     error
 		verify                       func(context.Context, ctrlruntimeclient.Client, map[string]ctrlruntimeclient.Client) error
@@ -383,7 +383,7 @@ func TestDeleteTagsOnBuildFarm(t *testing.T) {
 		{
 			name:                         "delete image stream tags on build farm",
 			appCIClient:                  fakeclient.NewClientBuilder().WithObjects(ocp41ImageStreamAppCI.DeepCopy(), ocp41ETCDImageStreamTag.DeepCopy()).Build(),
-			imageStreamsWithPromotedTags: map[ctrlruntimeclient.ObjectKey]interface{}{{Namespace: "ocp", Name: "4.1"}: nil},
+			imageStreamsWithPromotedTags: map[ctrlruntimeclient.ObjectKey]any{{Namespace: "ocp", Name: "4.1"}: nil},
 			buildClusterClients: map[string]ctrlruntimeclient.Client{
 				"build01": fakeclient.NewClientBuilder().WithObjects(ocp41ImageStreamBuild01.DeepCopy(), ocp41TestImageStreamTag.DeepCopy(),
 					ocp41ETCDImageStreamTag.DeepCopy()).Build(),
@@ -404,7 +404,7 @@ func TestDeleteTagsOnBuildFarm(t *testing.T) {
 		{
 			name:                         "delete image stream tags on build farm: dry-run mode",
 			appCIClient:                  fakeclient.NewClientBuilder().WithObjects(ocp41ImageStreamAppCI.DeepCopy(), ocp41ETCDImageStreamTag.DeepCopy()).Build(),
-			imageStreamsWithPromotedTags: map[ctrlruntimeclient.ObjectKey]interface{}{{Namespace: "ocp", Name: "4.1"}: nil},
+			imageStreamsWithPromotedTags: map[ctrlruntimeclient.ObjectKey]any{{Namespace: "ocp", Name: "4.1"}: nil},
 			buildClusterClients: map[string]ctrlruntimeclient.Client{
 				"build01": fakeclient.NewClientBuilder().WithObjects(ocp41ImageStreamBuild01.DeepCopy(), ocp41TestImageStreamTag.DeepCopy(),
 					ocp41ETCDImageStreamTag.DeepCopy()).Build(),
@@ -426,7 +426,7 @@ func TestDeleteTagsOnBuildFarm(t *testing.T) {
 		{
 			name:                         "delete image stream on build farm",
 			appCIClient:                  fakeclient.NewClientBuilder().WithObjects().Build(),
-			imageStreamsWithPromotedTags: map[ctrlruntimeclient.ObjectKey]interface{}{{Namespace: "ocp", Name: "4.1"}: nil},
+			imageStreamsWithPromotedTags: map[ctrlruntimeclient.ObjectKey]any{{Namespace: "ocp", Name: "4.1"}: nil},
 			buildClusterClients: map[string]ctrlruntimeclient.Client{
 				"build01": fakeclient.NewClientBuilder().WithObjects(ocp41ImageStreamBuild01.DeepCopy()).Build(),
 			},
@@ -442,7 +442,7 @@ func TestDeleteTagsOnBuildFarm(t *testing.T) {
 		{
 			name:                         "delete image stream on build farm: dry-run mode",
 			appCIClient:                  fakeclient.NewClientBuilder().WithObjects().Build(),
-			imageStreamsWithPromotedTags: map[ctrlruntimeclient.ObjectKey]interface{}{{Namespace: "ocp", Name: "4.1"}: nil},
+			imageStreamsWithPromotedTags: map[ctrlruntimeclient.ObjectKey]any{{Namespace: "ocp", Name: "4.1"}: nil},
 			buildClusterClients: map[string]ctrlruntimeclient.Client{
 				"build01": fakeclient.NewClientBuilder().WithObjects(ocp41ImageStreamBuild01.DeepCopy()).Build(),
 			},

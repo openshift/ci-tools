@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/utils/ptr"
 	prowv1 "sigs.k8s.io/prow/pkg/apis/prowjobs/v1"
 	prowconfig "sigs.k8s.io/prow/pkg/config"
 
@@ -87,7 +86,7 @@ func NewProwJobBaseBuilder(configSpec *cioperatorapi.ReleaseBuildConfiguration, 
 			Agent:  string(prowv1.KubernetesAgent),
 			Labels: map[string]string{},
 			UtilityConfig: prowconfig.UtilityConfig{
-				Decorate:         ptr.To(true),
+				Decorate:         new(true),
 				DecorationConfig: &prowv1.DecorationConfig{},
 			},
 		},
@@ -99,7 +98,7 @@ func NewProwJobBaseBuilder(configSpec *cioperatorapi.ReleaseBuildConfiguration, 
 	sparseFiles := sparseCheckoutFiles(configSpec)
 	shouldSkipCloning := len(sparseFiles) == 0
 	if shouldSkipCloning {
-		b.base.UtilityConfig.DecorationConfig.SkipCloning = ptr.To(true)
+		b.base.UtilityConfig.DecorationConfig.SkipCloning = new(true)
 	} else {
 		disableSparseCheckout := (configSpec.Prowgen != nil && configSpec.Prowgen.DisableSparseCheckout) || configSpec.Images.BuildIfAffected
 		if !disableSparseCheckout {

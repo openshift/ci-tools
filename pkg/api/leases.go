@@ -70,8 +70,8 @@ func branchValidForIPPoolLease(branch string) bool {
 func parseVersionFromBranch(branch string) (major, minor int, ok bool) {
 	prefixes := []string{"openshift-", "release-"}
 	for _, prefix := range prefixes {
-		if strings.HasPrefix(branch, prefix) {
-			versionStr := strings.TrimPrefix(branch, prefix)
+		if after, ok0 := strings.CutPrefix(branch, prefix); ok0 {
+			versionStr := after
 			parts := strings.Split(versionStr, ".")
 			if len(parts) != 2 {
 				continue

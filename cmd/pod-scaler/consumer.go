@@ -64,7 +64,7 @@ func cachedQueryEmpty(q *podscaler.CachedQuery) bool {
 
 func loadCacheWithRetries(cache Cache, name string, logger *logrus.Entry, attempts int) (*podscaler.CachedQuery, error) {
 	var lastErr error
-	for attempt := 0; attempt < attempts; attempt++ {
+	for attempt := range attempts {
 		if attempt > 0 {
 			time.Sleep(time.Duration(attempt) * time.Second)
 			logger.WithField("attempt", attempt+1).Debug("Retrying initial cache load.")
@@ -212,9 +212,9 @@ type digestInfo struct {
 	subscription chan *podscaler.CachedQuery
 }
 
-func digest(logger *logrus.Entry, infos ...digestInfo) <-chan interface{} {
+func digest(logger *logrus.Entry, infos ...digestInfo) <-chan any {
 	var loaded int
-	loadDone := make(chan interface{})
+	loadDone := make(chan any)
 	loadLock := &sync.Mutex{}
 	update := func() {
 		loadLock.Lock()

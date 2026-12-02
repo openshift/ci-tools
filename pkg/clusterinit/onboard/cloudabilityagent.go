@@ -31,8 +31,8 @@ func (s *cloudabilityAgentGenerator) Patches() []cinitmanifest.Patch {
 	return s.clusterInstall.Onboard.CloudabilityAgent.Patches
 }
 
-func (s *cloudabilityAgentGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
-	pathToManifests := make(map[string][]interface{})
+func (s *cloudabilityAgentGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
+	pathToManifests := make(map[string][]any)
 	basePath := CloudabilityAgentManifestsPath(s.clusterInstall.Onboard.ReleaseRepo, s.clusterInstall.ClusterName)
 
 	const defaultRegion = "us-west-2"
@@ -42,47 +42,47 @@ func (s *cloudabilityAgentGenerator) Generate(ctx context.Context, log *logrus.E
 	return pathToManifests, nil
 }
 
-func (s *cloudabilityAgentGenerator) manifests(clusterName, region string) []interface{} {
-	return []interface{}{
-		map[string]interface{}{
+func (s *cloudabilityAgentGenerator) manifests(clusterName, region string) []any {
+	return []any{
+		map[string]any{
 			"apiVersion": "v1",
 			"kind":       "Namespace",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name": "cloudability",
-				"annotations": map[string]interface{}{
+				"annotations": map[string]any{
 					"argocd.argoproj.io/sync-options": "Prune=false,Delete=confirm",
 				},
 			},
 		},
-		map[string]interface{}{
+		map[string]any{
 			"apiVersion": "v1",
 			"kind":       "ServiceAccount",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name":      "cloudability",
 				"namespace": "cloudability",
 			},
 		},
-		map[string]interface{}{
+		map[string]any{
 			"apiVersion": "rbac.authorization.k8s.io/v1",
 			"kind":       "ClusterRole",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name":      "cloudability-metrics-agent",
 				"namespace": "kube-system",
 			},
-			"rules": []interface{}{
-				map[string]interface{}{
-					"verbs": []interface{}{
+			"rules": []any{
+				map[string]any{
+					"verbs": []any{
 						"get",
 						"watch",
 						"list",
 					},
-					"apiGroups": []interface{}{
+					"apiGroups": []any{
 						"",
 						"extensions",
 						"apps",
 						"batch",
 					},
-					"resources": []interface{}{
+					"resources": []any{
 						"namespaces",
 						"replicationcontrollers",
 						"services",
@@ -98,79 +98,79 @@ func (s *cloudabilityAgentGenerator) manifests(clusterName, region string) []int
 						"daemonsets",
 					},
 				},
-				map[string]interface{}{
-					"resources": []interface{}{
+				map[string]any{
+					"resources": []any{
 						"services/proxy",
 						"pods/proxy",
 						"nodes/proxy",
 						"nodes/stats",
 						"nodes/metrics",
 					},
-					"verbs": []interface{}{
+					"verbs": []any{
 						"get",
 						"list",
 					},
-					"apiGroups": []interface{}{
+					"apiGroups": []any{
 						"",
 					},
 				},
 			},
 		},
-		map[string]interface{}{
+		map[string]any{
 			"apiVersion": "rbac.authorization.k8s.io/v1",
 			"kind":       "ClusterRoleBinding",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name":      "cloudability-metrics-agent",
 				"namespace": "kube-system",
 			},
-			"roleRef": map[string]interface{}{
+			"roleRef": map[string]any{
 				"apiGroup": "rbac.authorization.k8s.io",
 				"kind":     "ClusterRole",
 				"name":     "cloudability-metrics-agent",
 			},
-			"subjects": []interface{}{
-				map[string]interface{}{
+			"subjects": []any{
+				map[string]any{
 					"name":      "cloudability",
 					"namespace": "cloudability",
 					"kind":      "ServiceAccount",
 				},
 			},
 		},
-		map[string]interface{}{
+		map[string]any{
 			"apiVersion": "rbac.authorization.k8s.io/v1",
 			"kind":       "Role",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name":      "cloudability-metrics-agent",
 				"namespace": "cloudability",
 			},
-			"rules": []interface{}{
-				map[string]interface{}{
-					"apiGroups": []interface{}{
+			"rules": []any{
+				map[string]any{
+					"apiGroups": []any{
 						"*",
 					},
-					"resources": []interface{}{
+					"resources": []any{
 						"pods",
 						"pods/log",
 					},
-					"verbs": []interface{}{
+					"verbs": []any{
 						"get",
 						"list",
 					},
 				},
 			},
 		},
-		map[string]interface{}{
-			"metadata": map[string]interface{}{
+		map[string]any{
+			"metadata": map[string]any{
 				"name":      "cloudability-metrics-agent",
 				"namespace": "cloudability",
 			},
-			"roleRef": map[string]interface{}{
+			"roleRef": map[string]any{
 				"apiGroup": "rbac.authorization.k8s.io",
 				"kind":     "Role",
 				"name":     "cloudability-metrics-agent",
 			},
-			"subjects": []interface{}{
-				map[string]interface{}{
+			"subjects": []any{
+				map[string]any{
 					"kind":      "ServiceAccount",
 					"name":      "cloudability",
 					"namespace": "cloudability",
@@ -179,61 +179,61 @@ func (s *cloudabilityAgentGenerator) manifests(clusterName, region string) []int
 			"apiVersion": "rbac.authorization.k8s.io/v1",
 			"kind":       "RoleBinding",
 		},
-		map[string]interface{}{
-			"metadata": map[string]interface{}{
-				"labels": map[string]interface{}{
+		map[string]any{
+			"metadata": map[string]any{
+				"labels": map[string]any{
 					"name": "cloudability-metrics-agent",
 				},
 				"name":      "cloudability-metrics-agent",
 				"namespace": "cloudability",
 			},
-			"spec": map[string]interface{}{
+			"spec": map[string]any{
 				"replicas": 1,
-				"selector": map[string]interface{}{
-					"matchLabels": map[string]interface{}{
+				"selector": map[string]any{
+					"matchLabels": map[string]any{
 						"app": "cloudability-metrics-agent",
 					},
 				},
-				"template": map[string]interface{}{
-					"metadata": map[string]interface{}{
-						"labels": map[string]interface{}{
+				"template": map[string]any{
+					"metadata": map[string]any{
+						"labels": map[string]any{
 							"app": "cloudability-metrics-agent",
 						},
 					},
-					"spec": map[string]interface{}{
-						"containers": []interface{}{
-							map[string]interface{}{
-								"args": []interface{}{
+					"spec": map[string]any{
+						"containers": []any{
+							map[string]any{
+								"args": []any{
 									"kubernetes",
 								},
-								"env": []interface{}{
-									map[string]interface{}{
+								"env": []any{
+									map[string]any{
 										"name": "CLOUDABILITY_API_KEY",
-										"valueFrom": map[string]interface{}{
-											"secretKeyRef": map[string]interface{}{
+										"valueFrom": map[string]any{
+											"secretKeyRef": map[string]any{
 												"key":  "api-key",
 												"name": "cloudability-api-key",
 											},
 										},
 									},
-									map[string]interface{}{
+									map[string]any{
 										"value": clusterName,
 										"name":  "CLOUDABILITY_CLUSTER_NAME",
 									},
-									map[string]interface{}{
+									map[string]any{
 										"name":  "CLOUDABILITY_UPLOAD_REGION",
 										"value": region,
 									},
-									map[string]interface{}{
+									map[string]any{
 										"name":  "CLOUDABILITY_POLL_INTERVAL",
 										"value": "180",
 									},
 								},
 								"image":           "docker.io/cloudability/metrics-agent:latest",
 								"imagePullPolicy": "Always",
-								"livenessProbe": map[string]interface{}{
-									"exec": map[string]interface{}{
-										"command": []interface{}{
+								"livenessProbe": map[string]any{
+									"exec": map[string]any{
+										"command": []any{
 											"touch",
 											"tmp/healthy",
 										},
@@ -242,24 +242,24 @@ func (s *cloudabilityAgentGenerator) manifests(clusterName, region string) []int
 									"periodSeconds":       600,
 								},
 								"name": "cloudability-metrics-agent",
-								"resources": map[string]interface{}{
-									"limits": map[string]interface{}{
+								"resources": map[string]any{
+									"limits": map[string]any{
 										"cpu":    "1",
 										"memory": "4Gi",
 									},
-									"requests": map[string]interface{}{
+									"requests": map[string]any{
 										"cpu":    ".5",
 										"memory": "2Gi",
 									},
 								},
-								"securityContext": map[string]interface{}{
-									"capabilities": map[string]interface{}{
-										"drop": []interface{}{
+								"securityContext": map[string]any{
+									"capabilities": map[string]any{
+										"drop": []any{
 											"ALL",
 										},
 									},
 									"runAsNonRoot": true,
-									"seccompProfile": map[string]interface{}{
+									"seccompProfile": map[string]any{
 										"type": "RuntimeDefault",
 									},
 									"allowPrivilegeEscalation": false,

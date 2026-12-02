@@ -97,7 +97,7 @@ func (e *BuilderWithReason) WithError(err error) *BuilderWithReasonAndError {
 // Errorf is a builder that adds in the main error to an Error.
 // This is expected to be the final builder/producer in a chain,
 // so we return an error and not an Error
-func (e *BuilderWithReasonAndError) Errorf(format string, args ...interface{}) error {
+func (e *BuilderWithReasonAndError) Errorf(format string, args ...any) error {
 	e.message = fmt.Sprintf(format, args...)
 	return &e.Error
 }

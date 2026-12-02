@@ -157,7 +157,6 @@ func TestGetDependencyDataItems(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.description, func(t *testing.T) {
 			t.Parallel()
 			data := getDependencyDataItems(tc.inputSteps, registrySteps, registryChains, tc.overrides)
@@ -306,7 +305,6 @@ func TestGetEnvironmentDataItems(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.description, func(t *testing.T) {
 			t.Parallel()
 			data := getEnvironmentDataItems(tc.inputSteps, registrySteps, registryChains)

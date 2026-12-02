@@ -7,8 +7,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/sirupsen/logrus"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/openshift/ci-tools/pkg/clusterinit/clusterinstall"
 )
 
@@ -17,7 +15,7 @@ func TestImageRegistryManifests(t *testing.T) {
 	for _, tt := range []struct {
 		name          string
 		ci            clusterinstall.ClusterInstall
-		wantManifests map[string][]interface{}
+		wantManifests map[string][]any
 		wantErr       error
 	}{
 		{
@@ -25,44 +23,44 @@ func TestImageRegistryManifests(t *testing.T) {
 			ci: clusterinstall.ClusterInstall{
 				ClusterName: "build99",
 				Onboard: clusterinstall.Onboard{
-					OSD:         ptr.To(false),
+					OSD:         new(false),
 					ReleaseRepo: releaseRepo,
 				},
 			},
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"/release/repo/clusters/build-clusters/build99/openshift-image-registry/config-cluster.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "imageregistry.operator.openshift.io/v1",
 						"kind":       "Config",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name": "cluster",
 						},
-						"spec": map[string]interface{}{
-							"routes": []interface{}{
-								map[string]interface{}{
+						"spec": map[string]any{
+							"routes": []any{
+								map[string]any{
 									"hostname":   "registry.build99.ci.openshift.org",
 									"name":       "public-routes",
 									"secretName": "public-route-tls",
 								},
 							},
-							"tolerations": []interface{}{
-								map[string]interface{}{
+							"tolerations": []any{
+								map[string]any{
 									"effect":   "NoSchedule",
 									"key":      "node-role.kubernetes.io/infra",
 									"operator": "Exists",
 								},
 							},
-							"affinity": map[string]interface{}{
-								"podAntiAffinity": map[string]interface{}{
-									"preferredDuringSchedulingIgnoredDuringExecution": []interface{}{
-										map[string]interface{}{
-											"podAffinityTerm": map[string]interface{}{
-												"labelSelector": map[string]interface{}{
-													"matchExpressions": []interface{}{
-														map[string]interface{}{
+							"affinity": map[string]any{
+								"podAntiAffinity": map[string]any{
+									"preferredDuringSchedulingIgnoredDuringExecution": []any{
+										map[string]any{
+											"podAffinityTerm": map[string]any{
+												"labelSelector": map[string]any{
+													"matchExpressions": []any{
+														map[string]any{
 															"key":      "docker-registry",
 															"operator": "In",
-															"values": []interface{}{
+															"values": []any{
 																"default",
 															},
 														},
@@ -78,7 +76,7 @@ func TestImageRegistryManifests(t *testing.T) {
 							"logLevel":         "Normal",
 							"operatorLogLevel": "Normal",
 							"managementState":  "Managed",
-							"nodeSelector": map[string]interface{}{
+							"nodeSelector": map[string]any{
 								"node-role.kubernetes.io/infra": "",
 							},
 							"replicas": 5,
@@ -87,8 +85,8 @@ func TestImageRegistryManifests(t *testing.T) {
 					},
 				},
 				"/release/repo/clusters/build-clusters/build99/openshift-image-registry/imagepruner-cluster.yaml": {
-					map[string]interface{}{
-						"spec": map[string]interface{}{
+					map[string]any{
+						"spec": map[string]any{
 							"successfulJobsHistoryLimit": 3,
 							"suspend":                    false,
 							"failedJobsHistoryLimit":     3,
@@ -97,7 +95,7 @@ func TestImageRegistryManifests(t *testing.T) {
 						},
 						"apiVersion": "imageregistry.operator.openshift.io/v1",
 						"kind":       "ImagePruner",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name": "cluster",
 						},
 					},

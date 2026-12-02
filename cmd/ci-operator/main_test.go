@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1413,7 +1414,6 @@ func TestMultiStageParams(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.id, func(t *testing.T) {
 			t.Parallel()
 			configSpec := api.ReleaseBuildConfiguration{
@@ -1430,15 +1430,11 @@ func TestMultiStageParams(t *testing.T) {
 
 			for _, test := range o.configSpec.Tests {
 				if test.MultiStageTestConfigurationLiteral != nil {
-					for name, val := range test.MultiStageTestConfigurationLiteral.Environment {
-						actualParams[name] = val
-					}
+					maps.Copy(actualParams, test.MultiStageTestConfigurationLiteral.Environment)
 				}
 
 				if test.MultiStageTestConfiguration != nil {
-					for name, val := range test.MultiStageTestConfiguration.Environment {
-						actualParams[name] = val
-					}
+					maps.Copy(actualParams, test.MultiStageTestConfiguration.Environment)
 				}
 			}
 
@@ -1534,7 +1530,6 @@ func TestApplyEnvOverrides(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.id, func(t *testing.T) {
 			for k, v := range tc.envVars {
 				t.Setenv(k, v)
@@ -1554,9 +1549,7 @@ func TestApplyEnvOverrides(t *testing.T) {
 
 			for _, test := range o.configSpec.Tests {
 				if test.MultiStageTestConfigurationLiteral != nil {
-					for name, val := range test.MultiStageTestConfigurationLiteral.Environment {
-						actualParams[name] = val
-					}
+					maps.Copy(actualParams, test.MultiStageTestConfigurationLiteral.Environment)
 				}
 			}
 

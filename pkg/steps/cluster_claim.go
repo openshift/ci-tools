@@ -232,7 +232,7 @@ func (s *clusterClaimStep) releaseCluster(ctx context.Context, clusterClaim *hiv
 	logrus.Infof("Releasing cluster claims for test %s", s.Name())
 	logger.Debug("Deleting cluster claim.")
 	retry := 3
-	for i := 0; i < retry; i++ {
+	for i := range retry {
 		if err := s.hiveClient.Delete(ctx, clusterClaim); err != nil && !apierrors.IsNotFound(err) {
 			logger.WithField("i", i).Debug("Failed to delete cluster claim.")
 			if i+1 < retry {

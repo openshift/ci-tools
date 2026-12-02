@@ -8,7 +8,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cloudformationtypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
-	"github.com/aws/aws-sdk-go/aws"
 	smithy "github.com/aws/smithy-go"
 	"github.com/sirupsen/logrus"
 
@@ -61,7 +60,7 @@ func TestRun(t *testing.T) {
 			},
 			onDescribeStack: func() (*cloudformation.DescribeStacksOutput, error) {
 				return &cloudformation.DescribeStacksOutput{Stacks: []cloudformationtypes.Stack{
-					{StackName: aws.String("s1"), StackStatus: cloudformationtypes.StackStatusCreateComplete},
+					{StackName: new("s1"), StackStatus: cloudformationtypes.StackStatusCreateComplete},
 				}}, nil
 			},
 		},
@@ -76,7 +75,7 @@ func TestRun(t *testing.T) {
 			},
 			onDescribeStack: func() (*cloudformation.DescribeStacksOutput, error) {
 				return &cloudformation.DescribeStacksOutput{Stacks: []cloudformationtypes.Stack{
-					{StackName: aws.String("s1"), StackStatus: cloudformationtypes.StackStatusCreateComplete},
+					{StackName: new("s1"), StackStatus: cloudformationtypes.StackStatusCreateComplete},
 				}}, &smithy.GenericAPIError{Message: "stack s1 failed"}
 			},
 			wantErr: errors.New("stack s1 failed: exceeded max wait time for StackCreateComplete waiter"),
@@ -92,7 +91,7 @@ func TestRun(t *testing.T) {
 			},
 			onDescribeStack: func() (*cloudformation.DescribeStacksOutput, error) {
 				return &cloudformation.DescribeStacksOutput{Stacks: []cloudformationtypes.Stack{
-					{StackName: aws.String("s1"), StackStatus: cloudformationtypes.StackStatusCreateComplete},
+					{StackName: new("s1"), StackStatus: cloudformationtypes.StackStatusCreateComplete},
 				}}, nil
 			},
 		},

@@ -70,7 +70,7 @@ var relevancy = map[string]int{
 func init() {
 	for major := minMajorVersion; major <= maxMajorVersion; major++ {
 		baseRelevancy := (major - minMajorVersion) * 100
-		for minor := 0; minor < numMinorVersions; minor++ {
+		for minor := range numMinorVersions {
 			rel := baseRelevancy + minor
 			relevancy[fmt.Sprintf("release-%d.%d", major, minor)] = rel
 			relevancy[fmt.Sprintf("openshift-%d.%d", major, minor)] = rel
@@ -353,8 +353,8 @@ func (jc *JobConfigurer) inlineCiOpConfig(container *v1.Container, ciopConfigs c
 			// the inlined config will contain all items from `tests` stanza.
 			testName = ""
 			for idx, arg := range container.Args {
-				if strings.HasPrefix(arg, "--target=") {
-					testName = strings.TrimPrefix(arg, "--target=")
+				if after, ok := strings.CutPrefix(arg, "--target="); ok {
+					testName = after
 					break
 				}
 				if arg == "--target" {

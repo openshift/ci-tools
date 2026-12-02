@@ -8,7 +8,6 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"k8s.io/utils/pointer"
-	"k8s.io/utils/ptr"
 
 	"github.com/openshift/ci-tools/pkg/testhelper"
 )
@@ -183,15 +182,15 @@ func TestWithPresubmitFrom(t *testing.T) {
 		{
 			name:         "enable_secrets_store_csi_driver from source is added to a base without prowgen",
 			base:         &ReleaseBuildConfiguration{},
-			source:       &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: ptr.To(true)}},
-			expected:     &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: ptr.To(true)}},
+			source:       &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: new(true)}},
+			expected:     &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: new(true)}},
 			defaultTests: true,
 		},
 		{
 			name:         "enable_secrets_store_csi_driver from source does not clobber other prowgen options in base",
 			base:         &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{Private: true}},
-			source:       &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: ptr.To(true)}},
-			expected:     &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{Private: true, EnableSecretsStoreCSIDriver: ptr.To(true)}},
+			source:       &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: new(true)}},
+			expected:     &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{Private: true, EnableSecretsStoreCSIDriver: new(true)}},
 			defaultTests: true,
 		},
 		{
@@ -203,16 +202,16 @@ func TestWithPresubmitFrom(t *testing.T) {
 		},
 		{
 			name:         "enable_secrets_store_csi_driver from base is kept when source does not set it",
-			base:         &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: ptr.To(true)}},
+			base:         &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: new(true)}},
 			source:       &ReleaseBuildConfiguration{},
-			expected:     &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: ptr.To(true)}},
+			expected:     &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: new(true)}},
 			defaultTests: true,
 		},
 		{
 			name:         "enable_secrets_store_csi_driver=false from source overrides the base",
-			base:         &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: ptr.To(true)}},
-			source:       &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: ptr.To(false)}},
-			expected:     &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: ptr.To(false)}},
+			base:         &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: new(true)}},
+			source:       &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: new(false)}},
+			expected:     &ReleaseBuildConfiguration{Prowgen: &ProwgenOverrides{EnableSecretsStoreCSIDriver: new(false)}},
 			defaultTests: true,
 		},
 	}

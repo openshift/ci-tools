@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -2136,7 +2137,7 @@ func equalError(t *testing.T, expected, actual error) {
 	}
 }
 
-func equal(t *testing.T, what string, expected, actual interface{}) {
+func equal(t *testing.T, what string, expected, actual any) {
 	t.Helper()
 	if diff := cmp.Diff(expected, actual, testhelper.RuntimeObjectIgnoreRvTypeMeta); diff != "" {
 		t.Errorf("%s differs from expected:\n%s", what, diff)
@@ -2460,9 +2461,7 @@ func vaultClientFromTestItems(items map[string]vaultclient.KVData) secrets.Clien
 	for name, item := range items {
 		kvItem := &vaultclient.KVData{Data: map[string]string{}}
 
-		for k, v := range item.Data {
-			kvItem.Data[k] = v
-		}
+		maps.Copy(kvItem.Data, item.Data)
 
 		kvItem.Metadata.CreatedTime = item.Metadata.CreatedTime
 		data[prefix+"/"+name] = kvItem

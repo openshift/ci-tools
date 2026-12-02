@@ -7,7 +7,7 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-func (o *Operator) resolveRepository(org, repo string) (map[string]interface{}, error) {
+func (o *Operator) resolveRepository(org, repo string) (map[string]any, error) {
 	resolvedOrg, err := o.resolveOrganization(org)
 	if err != nil {
 		return nil, err
@@ -19,7 +19,7 @@ func (o *Operator) resolveRepository(org, repo string) (map[string]interface{}, 
 		}
 	}
 
-	return map[string]interface{}{
+	return map[string]any{
 		"id":           o.repositories[fmt.Sprintf("%s/%s", org, repo)],
 		"name":         repo,
 		"organization": resolvedOrg,
@@ -66,8 +66,8 @@ func (o *Operator) addRepositoryRef(org, repo string) error {
 		} `graphql:"addRepository(input: $input)"`
 	}
 
-	type AddRepositoryInput map[string]interface{}
-	type OrganizationRef map[string]interface{}
+	type AddRepositoryInput map[string]any
+	type OrganizationRef map[string]any
 	input := AddRepositoryInput{
 		"name": repo,
 		"organization": OrganizationRef{
@@ -75,7 +75,7 @@ func (o *Operator) addRepositoryRef(org, repo string) error {
 		},
 	}
 
-	vars := map[string]interface{}{
+	vars := map[string]any{
 		"input": []AddRepositoryInput{input},
 	}
 

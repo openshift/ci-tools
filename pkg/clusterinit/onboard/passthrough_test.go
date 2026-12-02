@@ -22,11 +22,11 @@ func newMemFS(entries ...string) fs.FS {
 }
 
 func TestPassthroughManifests(t *testing.T) {
-	manifestPaths := func(repo, clusterName string, manifests ...string) map[string][]interface{} {
-		pathToManifests := make(map[string][]interface{})
+	manifestPaths := func(repo, clusterName string, manifests ...string) map[string][]any {
+		pathToManifests := make(map[string][]any)
 		for _, m := range manifests {
 			p := path.Join(repo, "clusters", "build-clusters", clusterName, m)
-			pathToManifests[p] = []interface{}{[]byte{}}
+			pathToManifests[p] = []any{[]byte{}}
 		}
 		return pathToManifests
 	}
@@ -35,7 +35,7 @@ func TestPassthroughManifests(t *testing.T) {
 		name          string
 		ci            clusterinstall.ClusterInstall
 		fs            fs.FS
-		wantManifests map[string][]interface{}
+		wantManifests map[string][]any
 		wantErr       error
 	}{
 		{

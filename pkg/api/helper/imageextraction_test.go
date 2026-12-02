@@ -19,7 +19,7 @@ import (
 )
 
 func TestTestInputImageStreamTagsFromResolvedConfigReturnsAllImageStreamTags(t *testing.T) {
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {
 			t.Parallel()
 			var numberInsertedElements int

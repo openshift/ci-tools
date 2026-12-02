@@ -140,7 +140,7 @@ type httpResult struct {
 }
 
 // resolveOwnerAliases computes the resolved (simple or full config) format of the OWNERS file
-func (r httpResult) resolveOwnerAliases(cleaner ownersCleaner) interface{} {
+func (r httpResult) resolveOwnerAliases(cleaner ownersCleaner) any {
 	if !r.simpleConfig.Empty() {
 		sc := SimpleConfig{
 			Config: repoowners.Config{

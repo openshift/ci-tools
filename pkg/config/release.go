@@ -89,7 +89,7 @@ func gitCheckout(candidatePath, baseSHA string) error {
 	var err error
 	var stdoutStderr []byte
 	// In practice, this command sometimes fails due to seemingly transient issues, we should retry it up to 4 times
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		stdoutStderr, err = cmd.CombinedOutput()
 		if err == nil { // when there is no error the command has succeeded, no need to retry
 			break
@@ -297,7 +297,7 @@ func getRevChanges(root, path, base string, ignoreModified, useMergeBase bool) (
 		return nil, err
 	}
 	var ret []string
-	for _, l := range strings.Split(strings.TrimSpace(diff), "\n") {
+	for l := range strings.SplitSeq(strings.TrimSpace(diff), "\n") {
 		ret = append(ret, filepath.Join(path, l[99:]))
 	}
 	return ret, nil

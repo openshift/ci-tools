@@ -31,8 +31,8 @@ func (s *openshiftMonitoringGenerator) Patches() []cinitmanifest.Patch {
 	return s.clusterInstall.Onboard.OpenshiftMonitoring.Patches
 }
 
-func (s *openshiftMonitoringGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
-	pathToManifests := make(map[string][]interface{})
+func (s *openshiftMonitoringGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
+	pathToManifests := make(map[string][]any)
 	basePath := OpenshiftMonitoringManifestsPath(s.clusterInstall.Onboard.ReleaseRepo, s.clusterInstall.ClusterName)
 
 	manifests := s.configMapManifests()
@@ -41,16 +41,16 @@ func (s *openshiftMonitoringGenerator) Generate(ctx context.Context, log *logrus
 	return pathToManifests, nil
 }
 
-func (s *openshiftMonitoringGenerator) configMapManifests() []interface{} {
-	return []interface{}{
-		map[string]interface{}{
+func (s *openshiftMonitoringGenerator) configMapManifests() []any {
+	return []any{
+		map[string]any{
 			"kind": "ConfigMap",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name":      "cluster-monitoring-config",
 				"namespace": "openshift-monitoring",
 			},
 			"apiVersion": "v1",
-			"data": map[string]interface{}{
+			"data": map[string]any{
 				"config.yaml": `alertmanagerMain:
   nodeSelector:
     node-role.kubernetes.io/infra: ""

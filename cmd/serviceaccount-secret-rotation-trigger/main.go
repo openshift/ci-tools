@@ -73,7 +73,6 @@ func main() {
 	lock := sync.Mutex{}
 	eg := errgroup.Group{}
 	for clusterName, config := range kubeconfigs {
-		clusterName, config := clusterName, config
 		eg.Go(func() error {
 			client, err := ctrlruntimeclient.New(&config, ctrlruntimeclient.Options{})
 			if err != nil {
@@ -105,9 +104,7 @@ func main() {
 func clean(ctx context.Context, clients map[string]ctrlruntimeclient.Client, namespaces []string) error {
 	eg := errgroup.Group{}
 	for clusterName, client := range clients {
-		clusterName, client := clusterName, client
 		for _, namespace := range namespaces {
-			namespace := namespace
 			eg.Go(func() error {
 				return cleanNamespace(ctx, logrus.WithField("cluster", clusterName).WithField("namespace", namespace), client, namespace)
 			})
@@ -153,7 +150,6 @@ func cleanNamespace(ctx context.Context, l *logrus.Entry, client ctrlruntimeclie
 
 	eg = errgroup.Group{}
 	for _, item := range serviceAccountList.Items {
-		item := item
 		eg.Go(func() error {
 			old := item.DeepCopy()
 			item.ImagePullSecrets = nil

@@ -144,7 +144,7 @@ func roleARN(ctx context.Context, kubeClient kubernetes.Interface, ctrlClient ct
 		return "", fmt.Errorf("credentials in secret %s/%s not found", secretRef.Namespace, secretRef.Name)
 	}
 
-	for _, line := range strings.Split(string(credentials), "\n") {
+	for line := range strings.SplitSeq(string(credentials), "\n") {
 		if strings.HasPrefix(line, "role_arn") {
 			lineSplit := strings.Split(line, "=")
 			if len(lineSplit) != 2 {

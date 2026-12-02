@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -296,9 +297,7 @@ type ResourceRequirements struct {
 type ResourceList map[string]string
 
 func (l ResourceList) Add(values ResourceList) {
-	for name, value := range values {
-		l[name] = value
-	}
+	maps.Copy(l, values)
 }
 
 // InputConfiguration contains the set of image inputs

@@ -9,7 +9,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"k8s.io/utils/diff"
-	"k8s.io/utils/ptr"
 
 	"github.com/openshift/ci-tools/pkg/api"
 	"github.com/openshift/ci-tools/pkg/testhelper"
@@ -604,7 +603,7 @@ func TestValidateImages(t *testing.T) {
 			name: "Dockerfile literal is mutually exclusive with context_dir",
 			input: []api.ProjectDirectoryImageBuildStepConfiguration{{
 				ProjectDirectoryImageBuildInputs: api.ProjectDirectoryImageBuildInputs{
-					DockerfileLiteral: ptr.To("FROM foo"),
+					DockerfileLiteral: new("FROM foo"),
 					ContextDir:        "foo",
 				},
 				To: "amsterdam",
@@ -617,7 +616,7 @@ func TestValidateImages(t *testing.T) {
 			name: "Dockerfile literal is mutually exclusive with dockerfile_path",
 			input: []api.ProjectDirectoryImageBuildStepConfiguration{{
 				ProjectDirectoryImageBuildInputs: api.ProjectDirectoryImageBuildInputs{
-					DockerfileLiteral: ptr.To("FROM foo"),
+					DockerfileLiteral: new("FROM foo"),
 					DockerfilePath:    "foo",
 				},
 				To: "amsterdam",

@@ -264,7 +264,7 @@ func gitCmdFunc(dir string) gitCmd {
 		var err error
 		l.Debug("Running command.")
 		sleepyTime := time.Second
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			c := exec.Command("git", args...)
 			c.Dir = dir
 			b, err = c.CombinedOutput()

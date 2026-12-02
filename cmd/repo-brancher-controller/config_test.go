@@ -27,7 +27,7 @@ func writeConfigFull(t *testing.T, root, org, repo, branch, namespace string, di
 	if disabled {
 		disabledLine = "    disabled: true\n"
 	}
-	raw := []byte(fmt.Sprintf(`promotion:
+	raw := fmt.Appendf(nil, `promotion:
   to:
   - name: %q
 %s
@@ -45,7 +45,7 @@ zz_generated_metadata:
   branch: %s
   org: %s
   repo: %s
-`, "5.0", disabledLine, namespace, branch, org, repo))
+`, "5.0", disabledLine, namespace, branch, org, repo)
 	path := filepath.Join(dir, fmt.Sprintf("%s-%s-%s.yaml", org, repo, branch))
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		t.Fatal(err)

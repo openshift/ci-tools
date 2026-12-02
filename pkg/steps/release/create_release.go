@@ -3,6 +3,7 @@ package release
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -242,9 +243,7 @@ fi
 	resources := s.resources
 	if _, ok := resources[podConfig.As]; !ok {
 		copied := make(api.ResourceConfiguration)
-		for k, v := range resources {
-			copied[k] = v
-		}
+		maps.Copy(copied, resources)
 		// max cpu observed at 0.1 core, most memory ~ 420M
 		copied[podConfig.As] = api.ResourceRequirements{Requests: api.ResourceList{"cpu": "50m", "memory": "400Mi"}}
 		resources = copied

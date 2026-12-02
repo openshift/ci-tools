@@ -14,7 +14,6 @@ import (
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/openshift/ci-tools/pkg/clusterinit/clusterinstall"
@@ -40,7 +39,7 @@ func TestGenerateMafests(t *testing.T) {
 		ci                 *clusterinstall.ClusterInstall
 		rhCatalogPod       *corev1.Pod
 		portForwarder      portforward.PortForwarder
-		wantManifests      map[string][]interface{}
+		wantManifests      map[string][]any
 		wantErr            error
 	}{
 		{
@@ -56,7 +55,7 @@ func TestGenerateMafests(t *testing.T) {
 			},
 			ci: &clusterinstall.ClusterInstall{
 				ClusterName: "build99",
-				Onboard:     clusterinstall.Onboard{ReleaseRepo: "/release/repo", Hosted: ptr.To(false), OSD: ptr.To(false), Unmanaged: ptr.To(false)},
+				Onboard:     clusterinstall.Onboard{ReleaseRepo: "/release/repo", Hosted: new(false), OSD: new(false), Unmanaged: new(false)},
 				Config:      &rest.Config{},
 			},
 			rhCatalogPod: &corev1.Pod{
@@ -65,7 +64,7 @@ func TestGenerateMafests(t *testing.T) {
 				Status:     corev1.PodStatus{Phase: corev1.PodRunning},
 			},
 			portForwarder: defPortForwarder,
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"/release/repo/clusters/build-clusters/build99/cert-manager-operator/operator.yaml": operatorManifests("stable-v1", "foobar-v0.0.0"),
 			},
 		},
@@ -76,7 +75,7 @@ func TestGenerateMafests(t *testing.T) {
 			},
 			ci: &clusterinstall.ClusterInstall{
 				ClusterName: "build99",
-				Onboard:     clusterinstall.Onboard{ReleaseRepo: "/release/repo", Hosted: ptr.To(false), OSD: ptr.To(false), Unmanaged: ptr.To(false)},
+				Onboard:     clusterinstall.Onboard{ReleaseRepo: "/release/repo", Hosted: new(false), OSD: new(false), Unmanaged: new(false)},
 				Config:      &rest.Config{},
 			},
 			rhCatalogPod: &corev1.Pod{
@@ -100,7 +99,7 @@ func TestGenerateMafests(t *testing.T) {
 			},
 			ci: &clusterinstall.ClusterInstall{
 				ClusterName: "build99",
-				Onboard:     clusterinstall.Onboard{ReleaseRepo: "/release/repo", Hosted: ptr.To(false), OSD: ptr.To(false), Unmanaged: ptr.To(false)},
+				Onboard:     clusterinstall.Onboard{ReleaseRepo: "/release/repo", Hosted: new(false), OSD: new(false), Unmanaged: new(false)},
 				Config:      &rest.Config{},
 			},
 			rhCatalogPod: &corev1.Pod{
@@ -124,7 +123,7 @@ func TestGenerateMafests(t *testing.T) {
 			},
 			ci: &clusterinstall.ClusterInstall{
 				ClusterName: "build99",
-				Onboard:     clusterinstall.Onboard{ReleaseRepo: "/release/repo", Hosted: ptr.To(false), OSD: ptr.To(false), Unmanaged: ptr.To(false)},
+				Onboard:     clusterinstall.Onboard{ReleaseRepo: "/release/repo", Hosted: new(false), OSD: new(false), Unmanaged: new(false)},
 				Config:      &rest.Config{},
 			},
 			rhCatalogPod: &corev1.Pod{
@@ -145,7 +144,7 @@ func TestGenerateMafests(t *testing.T) {
 			},
 			ci: &clusterinstall.ClusterInstall{
 				ClusterName: "build99",
-				Onboard:     clusterinstall.Onboard{ReleaseRepo: "/release/repo", Hosted: ptr.To(false), OSD: ptr.To(false), Unmanaged: ptr.To(false)},
+				Onboard:     clusterinstall.Onboard{ReleaseRepo: "/release/repo", Hosted: new(false), OSD: new(false), Unmanaged: new(false)},
 				Config:      &rest.Config{},
 			},
 			rhCatalogPod: &corev1.Pod{
@@ -162,10 +161,10 @@ func TestGenerateMafests(t *testing.T) {
 		{
 			name: "Not an OCP, won't generate any manifest",
 			ci: &clusterinstall.ClusterInstall{
-				Onboard: clusterinstall.Onboard{Hosted: ptr.To(false), OSD: ptr.To(true), Unmanaged: ptr.To(false)},
+				Onboard: clusterinstall.Onboard{Hosted: new(false), OSD: new(true), Unmanaged: new(false)},
 			},
 			rhCatalogPod:  &corev1.Pod{},
-			wantManifests: map[string][]interface{}{},
+			wantManifests: map[string][]any{},
 		},
 	} {
 		t.Run(tc.name, func(tt *testing.T) {

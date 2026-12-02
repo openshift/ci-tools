@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -367,12 +368,7 @@ func (config *Config) IsInBuildFarm(clusterName api.Cluster) api.Cloud {
 
 // IsManualCluster reports whether clusterName is an allowed manual-only assignment target.
 func (config *Config) IsManualCluster(clusterName api.Cluster) bool {
-	for _, cluster := range config.ManualClusters {
-		if cluster == clusterName {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(config.ManualClusters, clusterName)
 }
 
 // MatchingPathRegEx returns true if the given path matches a path regular expression defined in a config's group

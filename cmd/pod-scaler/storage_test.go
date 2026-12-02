@@ -25,7 +25,7 @@ func corruptMemoryCachedQuery(t *testing.T) *podscaler.CachedQuery {
 	t.Helper()
 	fp := model.Fingerprint(99)
 	inner := circonusllhist.New()
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		if err := inner.RecordValue(1e8); err != nil {
 			t.Fatalf("RecordValue: %v", err)
 		}

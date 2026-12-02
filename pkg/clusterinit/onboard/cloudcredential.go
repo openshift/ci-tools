@@ -33,8 +33,8 @@ func (g *cloudCredentialGenerator) Patches() []cinitmanifest.Patch {
 	return g.clusterInstall.Onboard.CloudCredential.Patches
 }
 
-func (g *cloudCredentialGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
-	pathToManifests := make(map[string][]interface{})
+func (g *cloudCredentialGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
+	pathToManifests := make(map[string][]any)
 	basePath := CloudCredentialManifestsPath(g.clusterInstall.Onboard.ReleaseRepo, g.clusterInstall.ClusterName)
 
 	manifests, filename, err := g.manifests()
@@ -46,24 +46,24 @@ func (g *cloudCredentialGenerator) Generate(ctx context.Context, log *logrus.Ent
 	return pathToManifests, nil
 }
 
-func (g *cloudCredentialGenerator) manifests() ([]interface{}, string, error) {
+func (g *cloudCredentialGenerator) manifests() ([]any, string, error) {
 	if g.clusterInstall.Onboard.CloudCredential.AWS != nil {
-		return []interface{}{
-			map[string]interface{}{
+		return []any{
+			map[string]any{
 				"apiVersion": "cloudcredential.openshift.io/v1",
 				"kind":       "CredentialsRequest",
-				"metadata": map[string]interface{}{
+				"metadata": map[string]any{
 					"name":      "cluster-init",
 					"namespace": "openshift-cloud-credential-operator",
 				},
-				"spec": map[string]interface{}{
-					"providerSpec": map[string]interface{}{
+				"spec": map[string]any{
+					"providerSpec": map[string]any{
 						"apiVersion": "cloudcredential.openshift.io/v1",
 						"kind":       "AWSProviderSpec",
-						"statementEntries": []interface{}{
-							map[string]interface{}{
+						"statementEntries": []any{
+							map[string]any{
 								"resource": "*",
-								"action": []interface{}{
+								"action": []any{
 									"ec2:DescribeSubnets",
 									"ec2:DescribeSecurityGroups",
 								},
@@ -71,11 +71,11 @@ func (g *cloudCredentialGenerator) manifests() ([]interface{}, string, error) {
 							},
 						},
 					},
-					"secretRef": map[string]interface{}{
+					"secretRef": map[string]any{
 						"name":      "cluster-init-cloud-credentials",
 						"namespace": "ci",
 					},
-					"serviceAccountNames": []interface{}{
+					"serviceAccountNames": []any{
 						"cluster-init",
 					},
 				},

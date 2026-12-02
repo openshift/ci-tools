@@ -67,7 +67,7 @@ func NewConfigContext() *configContext {
 	}
 }
 
-func (c *configContext) errorf(format string, args ...interface{}) error {
+func (c *configContext) errorf(format string, args ...any) error {
 	return c.field.errorf(format, args...)
 }
 

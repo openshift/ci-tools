@@ -15,7 +15,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
-	"k8s.io/utils/ptr"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -140,7 +139,7 @@ func TestReconcileProwJob(t *testing.T) {
 				Status: prowv1.ProwJobStatus{
 					State:          prowv1.AbortedState,
 					Description:    AbortECNotFound,
-					CompletionTime: ptr.To(metav1.NewTime(fakeNow)),
+					CompletionTime: new(metav1.NewTime(fakeNow)),
 				},
 			},
 			wantEvents: []string{

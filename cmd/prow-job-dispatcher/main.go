@@ -1066,7 +1066,7 @@ func invalidatePublishedInventoryDigest(path string) error {
 	return nil
 }
 
-func writeFullDispatchAssignments(jobsStoragePath string, pjs map[string]dispatcher.ProwJobData, writeGob func(string, interface{}) error) error {
+func writeFullDispatchAssignments(jobsStoragePath string, pjs map[string]dispatcher.ProwJobData, writeGob func(string, any) error) error {
 	if err := invalidatePublishedInventoryDigest(publishedInventoryDigestPath(jobsStoragePath)); err != nil {
 		return fmt.Errorf("failed to invalidate cluster inventory digest: %w", err)
 	}

@@ -15,7 +15,7 @@ import (
 )
 
 type Provider interface {
-	GenerateManifests(ctx context.Context, log *logrus.Entry, ci *clusterinstall.ClusterInstall, config *clusterinstall.CISchedulingWebhook) (map[string][]interface{}, error)
+	GenerateManifests(ctx context.Context, log *logrus.Entry, ci *clusterinstall.ClusterInstall, config *clusterinstall.CISchedulingWebhook) (map[string][]any, error)
 }
 
 type generator struct {
@@ -39,9 +39,9 @@ func (s *generator) Patches() []cinitmanifest.Patch {
 	return s.clusterInstall.Onboard.CISchedulingWebhook.Patches
 }
 
-func (s *generator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
+func (s *generator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
 	manifestsPath := onboard.CISchedulingWebhookManifestsPath(s.clusterInstall.Onboard.ReleaseRepo, s.clusterInstall.ClusterName)
-	pathToManifests := make(map[string][]interface{})
+	pathToManifests := make(map[string][]any)
 
 	manifests, err := s.provider.GenerateManifests(ctx, log, s.clusterInstall, &s.clusterInstall.Onboard.CISchedulingWebhook)
 	if err != nil {
@@ -55,7 +55,7 @@ func (s *generator) Generate(ctx context.Context, log *logrus.Entry) (map[string
 	if s.clusterInstall.Onboard.CISchedulingWebhook.GenerateDNS {
 		log.Info("Writing dns manifest")
 		dnsPath := onboard.CISchedulingWebhookDNSPath(manifestsPath)
-		pathToManifests[dnsPath] = []interface{}{s.dnsManifest()}
+		pathToManifests[dnsPath] = []any{s.dnsManifest()}
 	}
 
 	if err := s.commonSymlink(); err != nil {
@@ -81,25 +81,25 @@ func (s *generator) commonSymlink() error {
 	return nil
 }
 
-func (s *generator) dnsManifest() map[string]interface{} {
-	return map[string]interface{}{
-		"metadata": map[string]interface{}{
+func (s *generator) dnsManifest() map[string]any {
+	return map[string]any{
+		"metadata": map[string]any{
 			"name": "default",
 		},
-		"spec": map[string]interface{}{
+		"spec": map[string]any{
 			"logLevel": "Normal",
-			"nodePlacement": map[string]interface{}{
-				"tolerations": []interface{}{
-					map[string]interface{}{
+			"nodePlacement": map[string]any{
+				"tolerations": []any{
+					map[string]any{
 						"operator": "Exists",
 					},
 				},
 			},
 			"operatorLogLevel": "Normal",
-			"upstreamResolvers": map[string]interface{}{
+			"upstreamResolvers": map[string]any{
 				"policy": "Sequential",
-				"upstreams": []interface{}{
-					map[string]interface{}{
+				"upstreams": []any{
+					map[string]any{
 						"port": 53,
 						"type": "SystemResolvConf",
 					},

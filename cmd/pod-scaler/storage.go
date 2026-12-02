@@ -137,7 +137,7 @@ func LoadCache(loader loader, metricName string, logger *logrus.Entry) (*podscal
 	logger.Info("Reading Prometheus data from Cache.")
 	logger.Debug("Loading Prometheus data from storage.")
 	var data []byte
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		var readErr error
 		data, readErr = loadFrom(loader, metricName)
 		if errors.Is(readErr, context.DeadlineExceeded) {
@@ -190,7 +190,7 @@ func storeCache(storer storer, metricName string, data *podscaler.CachedQuery, m
 	if err != nil {
 		return fmt.Errorf("could not marshal cached data: %w", err)
 	}
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		storeErr := storeTo(storer, metricName, raw)
 		if errors.Is(storeErr, context.DeadlineExceeded) {
 			logger.Debug("Failed to store data before deadline, trying again.")

@@ -188,10 +188,7 @@ func (c *vaultClient) GetUserSecrets() (map[types.NamespacedName]map[string]stri
 	var wg sync.WaitGroup
 
 	for _, path := range allItems {
-		path := path
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			item, err := c.upstream.GetKV(path)
 			lock.Lock()
 			defer lock.Unlock()
@@ -203,8 +200,8 @@ func (c *vaultClient) GetUserSecrets() (map[types.NamespacedName]map[string]stri
 			if item.Data[vault.SecretSyncTargetNamepaceKey] == "" || item.Data[vault.SecretSyncTargetNameKey] == "" {
 				return
 			}
-			namespaces := strings.Split(item.Data[vault.SecretSyncTargetNamepaceKey], ",")
-			for _, namespace := range namespaces {
+			namespaces := strings.SplitSeq(item.Data[vault.SecretSyncTargetNamepaceKey], ",")
+			for namespace := range namespaces {
 				nn := types.NamespacedName{Namespace: namespace, Name: item.Data[vault.SecretSyncTargetNameKey]}
 				if nn.Namespace == "" || nn.Name == "" {
 					continue
@@ -232,7 +229,7 @@ func (c *vaultClient) GetUserSecrets() (map[types.NamespacedName]map[string]stri
 					result[nn][k] = v
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

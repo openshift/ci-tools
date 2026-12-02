@@ -15,7 +15,7 @@ func TestMultiarchBuilderControllerManifests(t *testing.T) {
 	for _, tt := range []struct {
 		name          string
 		ci            clusterinstall.ClusterInstall
-		wantManifests map[string][]interface{}
+		wantManifests map[string][]any
 		wantErr       error
 	}{
 		{
@@ -24,21 +24,21 @@ func TestMultiarchBuilderControllerManifests(t *testing.T) {
 				ClusterName: "build99",
 				Onboard:     clusterinstall.Onboard{ReleaseRepo: releaseRepo},
 			},
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"/release/repo/clusters/build-clusters/build99/multi-arch-builder-controller/000_mabc-updater_rbac.yaml": {
-					map[string]interface{}{
-						"metadata": map[string]interface{}{
+					map[string]any{
+						"metadata": map[string]any{
 							"name": "mabc-updater",
 						},
-						"rules": []interface{}{
-							map[string]interface{}{
-								"apiGroups": []interface{}{
+						"rules": []any{
+							map[string]any{
+								"apiGroups": []any{
 									"ci.openshift.io",
 								},
-								"resources": []interface{}{
+								"resources": []any{
 									"multiarchbuildconfigs",
 								},
-								"verbs": []interface{}{
+								"verbs": []any{
 									"*",
 								},
 							},
@@ -46,22 +46,22 @@ func TestMultiarchBuilderControllerManifests(t *testing.T) {
 						"apiVersion": "rbac.authorization.k8s.io/v1",
 						"kind":       "ClusterRole",
 					},
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "v1",
 						"kind":       "ServiceAccount",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name":      "mabc-updater",
 							"namespace": "ci",
 						},
 					},
-					map[string]interface{}{
-						"roleRef": map[string]interface{}{
+					map[string]any{
+						"roleRef": map[string]any{
 							"apiGroup": "rbac.authorization.k8s.io",
 							"kind":     "ClusterRole",
 							"name":     "mabc-updater",
 						},
-						"subjects": []interface{}{
-							map[string]interface{}{
+						"subjects": []any{
+							map[string]any{
 								"kind":      "ServiceAccount",
 								"name":      "mabc-updater",
 								"namespace": "ci",
@@ -69,57 +69,57 @@ func TestMultiarchBuilderControllerManifests(t *testing.T) {
 						},
 						"apiVersion": "rbac.authorization.k8s.io/v1",
 						"kind":       "ClusterRoleBinding",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name":      "self-provisioner-mabc-updater",
 							"namespace": "ci",
 						},
 					},
 				},
 				"/release/repo/clusters/build-clusters/build99/multi-arch-builder-controller/100_deploy.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "apps/v1",
 						"kind":       "Deployment",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name":      "multi-arch-builder-controller",
 							"namespace": "ci",
 						},
-						"spec": map[string]interface{}{
-							"template": map[string]interface{}{
-								"metadata": map[string]interface{}{
-									"labels": map[string]interface{}{
+						"spec": map[string]any{
+							"template": map[string]any{
+								"metadata": map[string]any{
+									"labels": map[string]any{
 										"app": "multi-arch-builder-controller",
 									},
 								},
-								"spec": map[string]interface{}{
+								"spec": map[string]any{
 									"serviceAccountName": "multi-arch-builder-controller",
-									"volumes": []interface{}{
-										map[string]interface{}{
+									"volumes": []any{
+										map[string]any{
 											"name": "docker-config",
-											"secret": map[string]interface{}{
+											"secret": map[string]any{
 												"secretName": "multi-arch-builder-controller-build99-registry-credentials",
 											},
 										},
 									},
-									"containers": []interface{}{
-										map[string]interface{}{
-											"args": []interface{}{
+									"containers": []any{
+										map[string]any{
+											"args": []any{
 												"--dry-run=false",
 											},
 											"image":           "quay-proxy.ci.openshift.org/openshift/ci:ci_multi-arch-builder-controller_latest",
 											"imagePullPolicy": "Always",
 											"name":            "multi-arch-builder-controller",
-											"resources": map[string]interface{}{
-												"limits": map[string]interface{}{
+											"resources": map[string]any{
+												"limits": map[string]any{
 													"cpu":    "100m",
 													"memory": "128Mi",
 												},
-												"requests": map[string]interface{}{
+												"requests": map[string]any{
 													"cpu":    "100m",
 													"memory": "128Mi",
 												},
 											},
-											"volumeMounts": []interface{}{
-												map[string]interface{}{
+											"volumeMounts": []any{
+												map[string]any{
 													"mountPath": "/.docker/config.json",
 													"name":      "docker-config",
 													"readOnly":  true,
@@ -128,14 +128,14 @@ func TestMultiarchBuilderControllerManifests(t *testing.T) {
 											},
 										},
 									},
-									"nodeSelector": map[string]interface{}{
+									"nodeSelector": map[string]any{
 										"kubernetes.io/arch": "amd64",
 									},
 								},
 							},
 							"replicas": 1,
-							"selector": map[string]interface{}{
-								"matchLabels": map[string]interface{}{
+							"selector": map[string]any{
+								"matchLabels": map[string]any{
 									"app": "multi-arch-builder-controller",
 								},
 							},

@@ -29,9 +29,9 @@ func (s *fakeGCSObjectServer) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	encodedName := ""
 	if objectPathIndex != -1 {
 		encodedName = r.URL.Path[objectPathIndex+len(objectPath):]
-	} else if strings.HasPrefix(r.URL.Path, "/test-bucket/") {
+	} else if after, ok := strings.CutPrefix(r.URL.Path, "/test-bucket/"); ok {
 		// The storage client uses the XML path-style endpoint for media reads.
-		encodedName = strings.TrimPrefix(r.URL.Path, "/test-bucket/")
+		encodedName = after
 		mediaRequest = true
 	}
 	if r.Method != http.MethodGet || encodedName == "" {

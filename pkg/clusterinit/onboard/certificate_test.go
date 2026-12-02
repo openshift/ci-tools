@@ -9,7 +9,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	imagev1 "github.com/openshift/api/image/v1"
@@ -25,7 +24,7 @@ func TestGenerateCertificate(t *testing.T) {
 		clusterInstall clusterinstall.ClusterInstall
 		config         imageregistryv1.Config
 		objects        []runtime.Object
-		wantManifests  map[string][]interface{}
+		wantManifests  map[string][]any
 		wantErr        error
 	}{
 		{
@@ -34,9 +33,9 @@ func TestGenerateCertificate(t *testing.T) {
 				ClusterName: "build99",
 				Onboard: clusterinstall.Onboard{
 					ReleaseRepo: "/release/repo",
-					OSD:         ptr.To(false),
-					Unmanaged:   ptr.To(false),
-					Hosted:      ptr.To(false),
+					OSD:         new(false),
+					Unmanaged:   new(false),
+					Hosted:      new(false),
 				},
 				InstallConfig: installconfig.InstallConfig{BaseDomain: "ci.devcluster.openshift.com"},
 			},
@@ -48,23 +47,23 @@ func TestGenerateCertificate(t *testing.T) {
 					}},
 				},
 			},
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"/release/repo/clusters/build-clusters/build99/cert-manager/certificate.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"kind": "Certificate",
-						"metadata": map[string]interface{}{
-							"labels": map[string]interface{}{
+						"metadata": map[string]any{
+							"labels": map[string]any{
 								"platform": "aws",
 								"project":  "openshift-ci-infra",
 							},
 							"name":      "apiserver-tls",
 							"namespace": "openshift-config",
 						},
-						"spec": map[string]interface{}{
-							"dnsNames": []interface{}{
+						"spec": map[string]any{
+							"dnsNames": []any{
 								"api.build99.ci.devcluster.openshift.com",
 							},
-							"issuerRef": map[string]interface{}{
+							"issuerRef": map[string]any{
 								"kind": "ClusterIssuer",
 								"name": "cert-issuer-aws",
 							},
@@ -72,43 +71,43 @@ func TestGenerateCertificate(t *testing.T) {
 						},
 						"apiVersion": "cert-manager.io/v1",
 					},
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "cert-manager.io/v1",
 						"kind":       "Certificate",
-						"metadata": map[string]interface{}{
-							"labels": map[string]interface{}{
+						"metadata": map[string]any{
+							"labels": map[string]any{
 								"platform": "aws",
 								"project":  "openshift-ci-infra",
 							},
 							"name":      "apps-tls",
 							"namespace": "openshift-ingress",
 						},
-						"spec": map[string]interface{}{
-							"dnsNames": []interface{}{
+						"spec": map[string]any{
+							"dnsNames": []any{
 								"*.apps.build99.ci.devcluster.openshift.com",
 							},
-							"issuerRef": map[string]interface{}{
+							"issuerRef": map[string]any{
 								"kind": "ClusterIssuer",
 								"name": "cert-issuer-aws",
 							},
 							"secretName": "apps-tls",
 						},
 					},
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "cert-manager.io/v1",
 						"kind":       "Certificate",
-						"metadata": map[string]interface{}{
-							"labels": map[string]interface{}{
+						"metadata": map[string]any{
+							"labels": map[string]any{
 								"gcp-project": "openshift-ci-infra",
 							},
 							"name":      "registry-tls",
 							"namespace": "openshift-image-registry",
 						},
-						"spec": map[string]interface{}{
-							"dnsNames": []interface{}{
+						"spec": map[string]any{
+							"dnsNames": []any{
 								"registry.build99.ci.openshift.org",
 							},
-							"issuerRef": map[string]interface{}{
+							"issuerRef": map[string]any{
 								"kind": "ClusterIssuer",
 								"name": "cert-issuer",
 							},
@@ -124,9 +123,9 @@ func TestGenerateCertificate(t *testing.T) {
 				ClusterName: "build99",
 				Onboard: clusterinstall.Onboard{
 					ReleaseRepo: "/release/repo",
-					OSD:         ptr.To(true),
-					Unmanaged:   ptr.To(false),
-					Hosted:      ptr.To(false),
+					OSD:         new(true),
+					Unmanaged:   new(false),
+					Hosted:      new(false),
 				},
 				InstallConfig: installconfig.InstallConfig{BaseDomain: "ci.devcluster.openshift.com"},
 			},
@@ -138,23 +137,23 @@ func TestGenerateCertificate(t *testing.T) {
 					}},
 				},
 			},
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"/release/repo/clusters/build-clusters/build99/cert-manager/certificate.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "cert-manager.io/v1",
 						"kind":       "Certificate",
-						"metadata": map[string]interface{}{
-							"labels": map[string]interface{}{
+						"metadata": map[string]any{
+							"labels": map[string]any{
 								"gcp-project": "openshift-ci-infra",
 							},
 							"name":      "registry-tls",
 							"namespace": "openshift-image-registry",
 						},
-						"spec": map[string]interface{}{
-							"dnsNames": []interface{}{
+						"spec": map[string]any{
+							"dnsNames": []any{
 								"registry.build99.ci.openshift.org",
 							},
-							"issuerRef": map[string]interface{}{
+							"issuerRef": map[string]any{
 								"kind": "ClusterIssuer",
 								"name": "cert-issuer",
 							},
@@ -170,9 +169,9 @@ func TestGenerateCertificate(t *testing.T) {
 				ClusterName: "build99",
 				Onboard: clusterinstall.Onboard{
 					ReleaseRepo: "/release/repo",
-					OSD:         ptr.To(true),
-					Unmanaged:   ptr.To(false),
-					Hosted:      ptr.To(false),
+					OSD:         new(true),
+					Unmanaged:   new(false),
+					Hosted:      new(false),
 					Certificate: clusterinstall.Certificate{
 						ImageRegistryPublicHost: "registry.overridden.ci.openshift.org",
 					},
@@ -186,23 +185,23 @@ func TestGenerateCertificate(t *testing.T) {
 					}},
 				},
 			},
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"/release/repo/clusters/build-clusters/build99/cert-manager/certificate.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "cert-manager.io/v1",
 						"kind":       "Certificate",
-						"metadata": map[string]interface{}{
-							"labels": map[string]interface{}{
+						"metadata": map[string]any{
+							"labels": map[string]any{
 								"gcp-project": "openshift-ci-infra",
 							},
 							"name":      "registry-tls",
 							"namespace": "openshift-image-registry",
 						},
-						"spec": map[string]interface{}{
-							"dnsNames": []interface{}{
+						"spec": map[string]any{
+							"dnsNames": []any{
 								"registry.overridden.ci.openshift.org",
 							},
-							"issuerRef": map[string]interface{}{
+							"issuerRef": map[string]any{
 								"kind": "ClusterIssuer",
 								"name": "cert-issuer",
 							},

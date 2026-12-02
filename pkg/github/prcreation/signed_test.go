@@ -93,7 +93,7 @@ func (c *signingTestClient) UpdateRef(_, _, ref, sha string, force bool) error {
 	c.events = append(c.events, "update:"+ref+":"+sha)
 	return nil
 }
-func (c *signingTestClient) MutateWithGitHubAppsSupport(ctx context.Context, m interface{}, input githubql.Input, vars map[string]interface{}, _ string) error {
+func (c *signingTestClient) MutateWithGitHubAppsSupport(ctx context.Context, m any, input githubql.Input, vars map[string]any, _ string) error {
 	return c.graphql.Mutate(ctx, m, input, vars)
 }
 

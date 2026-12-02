@@ -94,7 +94,7 @@ func isTemplateException(url string) bool {
 	return false
 }
 
-func readConfigURL(url string, into interface{}, unmarshal func(data []byte, v any) error) (skip bool, failure error) {
+func readConfigURL(url string, into any, unmarshal func(data []byte, v any) error) (skip bool, failure error) {
 	resp, err := http.Get(url)
 	if err != nil {
 		return false, fmt.Errorf("error requesting %v: %w", url, err)

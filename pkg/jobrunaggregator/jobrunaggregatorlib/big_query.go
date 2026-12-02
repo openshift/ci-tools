@@ -74,7 +74,7 @@ func (f *BigQueryDataCoordinates) SubstituteDataSetLocation(query string) string
 }
 
 type BigQueryInserter interface {
-	Put(ctx context.Context, src interface{}) (err error)
+	Put(ctx context.Context, src any) (err error)
 }
 
 type dryRunInserter struct {
@@ -89,7 +89,7 @@ func NewDryRunInserter(out io.Writer, table string) BigQueryInserter {
 	}
 }
 
-func (d dryRunInserter) Put(ctx context.Context, src interface{}) (err error) {
+func (d dryRunInserter) Put(ctx context.Context, src any) (err error) {
 	srcVal := reflect.ValueOf(src)
 	if srcVal.Kind() != reflect.Slice {
 		logrus.Debugf("INSERT into %s: %v", d.table, src)

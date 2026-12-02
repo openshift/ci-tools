@@ -19,8 +19,8 @@ type awsProvider struct {
 	ec2ClientGetter awstypes.EC2ClientGetter
 }
 
-func (ap *awsProvider) GenerateManifests(ctx context.Context, log *logrus.Entry, ci *clusterinstall.ClusterInstall) (map[string][]interface{}, error) {
-	manifests := make(map[string][]interface{}, 0)
+func (ap *awsProvider) GenerateManifests(ctx context.Context, log *logrus.Entry, ci *clusterinstall.ClusterInstall) (map[string][]any, error) {
+	manifests := make(map[string][]any, 0)
 	for _, profileName := range util.DefKeys(ci.Onboard.MachineSet.AWS.Profiles, clusterinstall.MachineProfileDefaults) {
 		profile := ci.Onboard.MachineSet.AWS.Profiles[profileName]
 		for _, arch := range util.DefKeys(profile.Architectures, []string{types.ArchAMD64, types.ArchAARCH64}) {
@@ -38,7 +38,7 @@ func (ap *awsProvider) GenerateManifests(ctx context.Context, log *logrus.Entry,
 	return manifests, nil
 }
 
-func (ap *awsProvider) securityGroups(ctx context.Context, client awstypes.EC2Client, infraId string, roles ...string) ([]interface{}, error) {
+func (ap *awsProvider) securityGroups(ctx context.Context, client awstypes.EC2Client, infraId string, roles ...string) ([]any, error) {
 	sg, err := cloudprovideraws.SecurityGroupNamesForMachineSet(ctx, client, infraId, roles...)
 	if err != nil {
 		return nil, err
@@ -46,13 +46,13 @@ func (ap *awsProvider) securityGroups(ctx context.Context, client awstypes.EC2Cl
 
 	slices.Sort(sg)
 
-	securityGroups := make([]interface{}, 0)
+	securityGroups := make([]any, 0)
 	for i := range sg {
-		securityGroups = append(securityGroups, map[string]interface{}{
-			"filters": []interface{}{
-				map[string]interface{}{
+		securityGroups = append(securityGroups, map[string]any{
+			"filters": []any{
+				map[string]any{
 					"name":   "tag:Name",
-					"values": []interface{}{sg[i]},
+					"values": []any{sg[i]},
 				},
 			},
 		})
@@ -60,8 +60,8 @@ func (ap *awsProvider) securityGroups(ctx context.Context, client awstypes.EC2Cl
 	return securityGroups, nil
 }
 
-func (ap *awsProvider) manifests(ctx context.Context, log *logrus.Entry, ci *clusterinstall.ClusterInstall, generateAutoscaler bool, profile string, arch string, azs []string) ([]interface{}, error) {
-	manifests := make([]interface{}, 0)
+func (ap *awsProvider) manifests(ctx context.Context, log *logrus.Entry, ci *clusterinstall.ClusterInstall, generateAutoscaler bool, profile string, arch string, azs []string) ([]any, error) {
+	manifests := make([]any, 0)
 	infraId := ci.Infrastructure.Status.InfrastructureName
 	region := ci.InstallConfig.Platform.AWS.Region
 
@@ -98,47 +98,47 @@ func (ap *awsProvider) manifests(ctx context.Context, log *logrus.Entry, ci *clu
 			return nil, err
 		}
 
-		machineSetTemplateSpec := map[string]interface{}{
-			"metadata": map[string]interface{}{
-				"labels": map[string]interface{}{
+		machineSetTemplateSpec := map[string]any{
+			"metadata": map[string]any{
+				"labels": map[string]any{
 					"node-role.kubernetes.io":            profile,
 					"node-role.kubernetes.io/" + profile: "",
 				},
 			},
 		}
 		if profile == clusterinstall.MachineProfileInfra {
-			machineSetTemplateSpec["taints"] = []interface{}{
-				map[string]interface{}{
+			machineSetTemplateSpec["taints"] = []any{
+				map[string]any{
 					"effect": "NoSchedule",
 					"key":    "node-role.kubernetes.io/infra",
 				},
 			}
 		}
-		machineSetTemplateSpec["providerSpec"] = map[string]interface{}{
-			"value": map[string]interface{}{
+		machineSetTemplateSpec["providerSpec"] = map[string]any{
+			"value": map[string]any{
 				"instanceType": instanceType,
 				"kind":         "AWSMachineProviderConfig",
-				"subnet": map[string]interface{}{
+				"subnet": map[string]any{
 					"id": subnetId,
 				},
-				"userDataSecret": map[string]interface{}{
+				"userDataSecret": map[string]any{
 					"name": "worker-user-data",
 				},
 				"apiVersion": "machine.openshift.io/v1beta1",
-				"tags": []interface{}{
-					map[string]interface{}{
+				"tags": []any{
+					map[string]any{
 						"name":  "kubernetes.io/cluster/" + infraId,
 						"value": "owned",
 					},
 				},
 				"publicIp": true,
-				"ami": map[string]interface{}{
+				"ami": map[string]any{
 					"id": ami,
 				},
-				"blockDevices": []interface{}{
-					map[string]interface{}{
-						"ebs": map[string]interface{}{
-							"kmsKey": map[string]interface{}{
+				"blockDevices": []any{
+					map[string]any{
+						"ebs": map[string]any{
+							"kmsKey": map[string]any{
 								"arn": "",
 							},
 							"volumeSize": 120,
@@ -148,45 +148,45 @@ func (ap *awsProvider) manifests(ctx context.Context, log *logrus.Entry, ci *clu
 						},
 					},
 				},
-				"credentialsSecret": map[string]interface{}{
+				"credentialsSecret": map[string]any{
 					"name": "aws-cloud-credentials",
 				},
 				"deviceIndex":    0,
 				"securityGroups": securityGroups,
-				"iamInstanceProfile": map[string]interface{}{
+				"iamInstanceProfile": map[string]any{
 					"id": infraId + "-worker-profile",
 				},
-				"metadata": map[string]interface{}{
+				"metadata": map[string]any{
 					"creationTimestamp": nil,
 				},
-				"metadataServiceOptions": map[string]interface{}{},
-				"placement": map[string]interface{}{
+				"metadataServiceOptions": map[string]any{},
+				"placement": map[string]any{
 					"availabilityZone": az,
 					"region":           region,
 				},
 			},
 		}
-		machineSet := map[string]interface{}{
+		machineSet := map[string]any{
 			"apiVersion": "machine.openshift.io/v1beta1",
 			"kind":       "MachineSet",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name":      name,
 				"namespace": "openshift-machine-api",
-				"labels": map[string]interface{}{
+				"labels": map[string]any{
 					"machine.openshift.io/cluster-api-cluster": infraId,
 				},
 			},
-			"spec": map[string]interface{}{
-				"selector": map[string]interface{}{
-					"matchLabels": map[string]interface{}{
+			"spec": map[string]any{
+				"selector": map[string]any{
+					"matchLabels": map[string]any{
 						"machine.openshift.io/cluster-api-cluster":    infraId,
 						"machine.openshift.io/cluster-api-machineset": name,
 					},
 				},
-				"template": map[string]interface{}{
+				"template": map[string]any{
 					"spec": machineSetTemplateSpec,
-					"metadata": map[string]interface{}{
-						"labels": map[string]interface{}{
+					"metadata": map[string]any{
+						"labels": map[string]any{
 							"machine.openshift.io/cluster-api-machine-type": profile,
 							"machine.openshift.io/cluster-api-machineset":   name,
 							"machine.openshift.io/cluster-api-cluster":      infraId,
@@ -200,15 +200,15 @@ func (ap *awsProvider) manifests(ctx context.Context, log *logrus.Entry, ci *clu
 		manifests = append(manifests, machineSet)
 
 		if generateAutoscaler {
-			machineAutoscaler := map[string]interface{}{
-				"metadata": map[string]interface{}{
+			machineAutoscaler := map[string]any{
+				"metadata": map[string]any{
 					"name":      name,
 					"namespace": "openshift-machine-api",
 				},
-				"spec": map[string]interface{}{
+				"spec": map[string]any{
 					"maxReplicas": 5,
 					"minReplicas": 0,
-					"scaleTargetRef": map[string]interface{}{
+					"scaleTargetRef": map[string]any{
 						"name":       name,
 						"apiVersion": "machine.openshift.io/v1beta1",
 						"kind":       "MachineSet",

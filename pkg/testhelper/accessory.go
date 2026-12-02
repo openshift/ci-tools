@@ -57,26 +57,26 @@ type T struct {
 }
 
 // the testing.T logger is not threadsafe...
-func (t *T) Log(args ...interface{}) {
+func (t *T) Log(args ...any) {
 	t.T.Helper()
 	t.T.Log(args...)
 }
 
 // the testing.T logger is not threadsafe...
-func (t *T) Logf(format string, args ...interface{}) {
+func (t *T) Logf(format string, args ...any) {
 	t.T.Helper()
 	t.T.Logf(format, args...)
 }
 
-func (t *T) Errorf(format string, args ...interface{}) {
+func (t *T) Errorf(format string, args ...any) {
 	t.errors <- fmt.Errorf(format, args...)
 }
 
-func (t *T) Fatalf(format string, args ...interface{}) {
+func (t *T) Fatalf(format string, args ...any) {
 	t.fatals <- fmt.Errorf(format, args...)
 }
 
-func (t *T) Fatal(args ...interface{}) {
+func (t *T) Fatal(args ...any) {
 	t.fatals <- fmt.Errorf("%s", fmt.Sprintln(args...))
 }
 
@@ -134,7 +134,7 @@ func (a *Accessory) Run(t TestingTInterface) {
 	a.run(context.Background(), t, t.Errorf, false)
 }
 
-func (a *Accessory) run(parentCtx context.Context, t TestingTInterface, failfunc func(format string, args ...interface{}), stream bool) {
+func (a *Accessory) run(parentCtx context.Context, t TestingTInterface, failfunc func(format string, args ...any), stream bool) {
 	a.port, a.healthPort = GetFreePort(t), GetFreePort(t)
 	ctx, cancel := context.WithCancel(parentCtx)
 	cleanupCtx, cleanupCancel := context.WithCancel(context.Background())
@@ -201,21 +201,21 @@ var _ TestingTInterface = &T{}
 type TestingTInterface interface {
 	Cleanup(f func())
 	Deadline() (deadline time.Time, ok bool)
-	Error(args ...interface{})
-	Errorf(format string, args ...interface{})
+	Error(args ...any)
+	Errorf(format string, args ...any)
 	Fail()
 	FailNow()
 	Failed() bool
-	Fatal(args ...interface{})
-	Fatalf(format string, args ...interface{})
+	Fatal(args ...any)
+	Fatalf(format string, args ...any)
 	Helper()
-	Log(args ...interface{})
-	Logf(format string, args ...interface{})
+	Log(args ...any)
+	Logf(format string, args ...any)
 	Name() string
 	Parallel()
-	Skip(args ...interface{})
+	Skip(args ...any)
 	SkipNow()
-	Skipf(format string, args ...interface{})
+	Skipf(format string, args ...any)
 	Skipped() bool
 	TempDir() string
 }

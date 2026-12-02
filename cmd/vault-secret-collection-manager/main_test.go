@@ -30,7 +30,7 @@ func TestSecretCollectionManager(t *testing.T) {
 	}
 
 	for _, user := range []string{"user-1", "user-2"} {
-		if _, err := client.Logical().Write(fmt.Sprintf("/auth/userpass/users/%s", user), map[string]interface{}{"password": "password"}); err != nil {
+		if _, err := client.Logical().Write(fmt.Sprintf("/auth/userpass/users/%s", user), map[string]any{"password": "password"}); err != nil {
 			t.Fatalf("failed to create userpass user %s: %v", user, err)
 		}
 	}
@@ -266,7 +266,6 @@ func TestSecretCollectionManager(t *testing.T) {
 			}
 
 			for _, scenario := range tc.dataCheckScenario {
-				scenario := scenario
 				t.Run(fmt.Sprintf("path: %s, user: %s, data: %v", scenario.path, scenario.user, scenario.expectedData), func(t *testing.T) {
 					t.Parallel()
 					client, err := vaultclient.NewFromUserPass("http://"+vaultAddr, scenario.user, "password")
@@ -284,7 +283,6 @@ func TestSecretCollectionManager(t *testing.T) {
 			}
 
 			for _, scenario := range tc.permCheckScenarios {
-				scenario := scenario
 				t.Run(fmt.Sprintf("path: %s, user: %s, expectSuccess: %t", scenario.path, scenario.user, scenario.expectSuccess), func(t *testing.T) {
 					t.Parallel()
 					client, err := vaultclient.NewFromUserPass("http://"+vaultAddr, scenario.user, "password")

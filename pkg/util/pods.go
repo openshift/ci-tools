@@ -577,7 +577,7 @@ func podLogDeletion(
 	if IsBitSet(flags, Interruptible) {
 		logrus.Debugf("Pod %s is being deleted as expected", pod.Name)
 	} else {
-		var f func(string, ...interface{})
+		var f func(string, ...any)
 		if IsBitSet(flags, SkipLogs) {
 			f = logrus.Debugf
 		} else {
@@ -668,8 +668,8 @@ func ConfigurePodForNestedPodman(pod *corev1.Pod, containerName string, saName s
 			c.SecurityContext.Capabilities.Add = appendNoDup(c.SecurityContext.Capabilities.Add, "SETGID")
 			c.SecurityContext.Capabilities.Drop = appendNoDup(c.SecurityContext.Capabilities.Drop, "ALL")
 
-			c.SecurityContext.AllowPrivilegeEscalation = ptr.To(true)
-			c.SecurityContext.RunAsNonRoot = ptr.To(true)
+			c.SecurityContext.AllowPrivilegeEscalation = new(true)
+			c.SecurityContext.RunAsNonRoot = new(true)
 			c.SecurityContext.ProcMount = ptr.To(corev1.UnmaskedProcMount)
 
 			// The nested-podman image compatible entrypoint has already been defined and
@@ -687,5 +687,5 @@ func ConfigurePodForNestedPodman(pod *corev1.Pod, containerName string, saName s
 	pod.Annotations["openshift.io/scc"] = api.NestedPodmanSCC
 	pod.Annotations["io.kubernetes.cri-o.Devices"] = "/dev/fuse,/dev/net/tun"
 
-	pod.Spec.HostUsers = ptr.To(false)
+	pod.Spec.HostUsers = new(false)
 }

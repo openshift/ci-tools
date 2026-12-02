@@ -46,8 +46,8 @@ func TestManageCLI(t *testing.T) {
 
 			actualPath := ""
 			for _, env := range cmd.Env {
-				if strings.HasPrefix(env, "PATH=") {
-					actualPath = strings.TrimPrefix(env, "PATH=")
+				if after, ok := strings.CutPrefix(env, "PATH="); ok {
+					actualPath = after
 				}
 			}
 
@@ -94,8 +94,8 @@ func TestManageHome(t *testing.T) {
 			expectedHome := dir
 			if len(testCase.expectedEnv) > 0 {
 				for _, env := range testCase.expectedEnv {
-					if strings.HasPrefix(env, "HOME=") {
-						expectedHome = strings.TrimPrefix(env, "HOME=")
+					if after, ok := strings.CutPrefix(env, "HOME="); ok {
+						expectedHome = after
 					}
 				}
 			}

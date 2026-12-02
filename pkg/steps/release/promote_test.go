@@ -1409,7 +1409,6 @@ func TestPromotionCLIImageInfoFilterOS(t *testing.T) {
 		{name: "multi", nodeArchitectures: []string{"amd64", "arm64"}, want: "linux/amd64"},
 	}
 	for _, tt := range tests {
-		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			if got := (&promotionStep{nodeArchitectures: tt.nodeArchitectures}).promotionCLIImageInfoFilterOS(); got != tt.want {
@@ -1516,7 +1515,6 @@ func TestPromotionCLIImage(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			c := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(tt.objects...).Build()

@@ -2,7 +2,7 @@ package secretrecordingclient
 
 import (
 	"context"
-	"sort"
+	"slices"
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -138,9 +138,7 @@ func valuesToCensor(secret *v1.Secret) []string {
 			values = append(values, secret.Annotations[key])
 		}
 	}
-	sort.Slice(values, func(i, j int) bool {
-		return values[i] < values[j]
-	})
+	slices.Sort(values)
 	return values
 }
 

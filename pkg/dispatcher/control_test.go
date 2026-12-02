@@ -439,7 +439,6 @@ func TestControlPlaneMergesConcurrentInitialApprovals(t *testing.T) {
 	start := make(chan struct{})
 	errs := make(chan error, 2)
 	for _, user := range []string{"U1", "U2"} {
-		user := user
 		go func() {
 			<-start
 			_, err := control.Apply(context.Background(), plan.ID, ApplyRequest{UserID: user, ChannelID: "C-team", IdempotencyKey: "apply-" + user})

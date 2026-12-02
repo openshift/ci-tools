@@ -435,7 +435,6 @@ func main() {
 
 	var errs []error
 	for cluster, cfg := range kubeconfigs {
-		cluster, cfg := cluster, cfg
 		if _, alreadyExists := allManagers[cluster]; alreadyExists {
 			logrus.Fatalf("attempted duplicate creation of manager for cluster %s", cluster)
 		}

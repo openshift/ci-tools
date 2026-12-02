@@ -612,7 +612,7 @@ func (fs *fileStat) IsDir() bool        { return fs.isDir }
 func (fs *fileStat) Size() int64        { panic("not implemented") }
 func (fs *fileStat) Mode() os.FileMode  { panic("not implemented") }
 func (fs *fileStat) ModTime() time.Time { panic("not implemented") }
-func (fs *fileStat) Sys() interface{}   { panic("not implemented") }
+func (fs *fileStat) Sys() any           { panic("not implemented") }
 
 func TestFileFilter(t *testing.T) {
 	testCases := []struct {

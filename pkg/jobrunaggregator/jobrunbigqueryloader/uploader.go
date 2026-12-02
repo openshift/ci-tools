@@ -147,7 +147,7 @@ func (o *allJobsLoaderOptions) Run(ctx context.Context) error {
 	logrus.WithField("workers", workerCount).Info("Launching goroutines for concurrent uploads")
 	wg := sync.WaitGroup{}
 	errChan := make(chan error, jobCount)
-	for i := 0; i < workerCount; i++ {
+	for i := range workerCount {
 		wg.Add(1)
 		go o.processJobRuns(ctx, jobRowsMap, &wg, i, runsToImportCount, jobRunsToImportCh, errChan)
 	}

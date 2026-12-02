@@ -238,7 +238,7 @@ func checkAndReleaseUnusedLeases(ctx context.Context, namespace, testName string
 				logrus.Warnf("requested to release %d ip-pool leases, but only %d have been leased; ignoring request", count, len(resources))
 				return
 			}
-			for i := 0; i < count; i++ {
+			for i := range count {
 				name := resources[i]
 				logrus.Infof("releasing unused ip-pool lease: %s", name)
 				if err = client.Release(name); err != nil {

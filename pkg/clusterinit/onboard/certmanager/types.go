@@ -10,13 +10,13 @@ type Package struct {
 	Name               string      `json:"name,omitempty"`
 	Channels           []Channel   `json:"channels,omitempty"`
 	DefaultChannelName string      `json:"defaultChannelName,omitempty"`
-	Deprecation        Deprecation `json:"deprecation,omitempty"`
+	Deprecation        Deprecation `json:"deprecation"`
 }
 
 type Channel struct {
 	Name        string      `json:"name,omitempty"`
 	CSVName     string      `json:"csvName,omitempty"`
-	Deprecation Deprecation `json:"deprecation,omitempty"`
+	Deprecation Deprecation `json:"deprecation"`
 }
 
 type Deprecation struct {

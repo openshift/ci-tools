@@ -88,7 +88,6 @@ func main() {
 
 	errGroup := &errgroup.Group{}
 	for idx := range configs {
-		idx := idx
 		errGroup.Go(func() error {
 			return processDockerfile(configs[idx], diffProcessor.addDiff)
 		})

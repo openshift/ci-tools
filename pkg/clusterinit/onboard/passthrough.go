@@ -47,7 +47,7 @@ func (s *passthroughGenerator) Patches() []cinitmanifest.Patch {
 	return s.clusterInstall.Onboard.PassthroughManifest.Patches
 }
 
-func (s *passthroughGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
+func (s *passthroughGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
 	clusterRoot := BuildFarmDirFor(s.clusterInstall.Onboard.ReleaseRepo, s.clusterInstall.ClusterName)
 
 	subFS, err := fs.Sub(s.manifests, passthroughRoot)
@@ -55,7 +55,7 @@ func (s *passthroughGenerator) Generate(ctx context.Context, log *logrus.Entry) 
 		return nil, fmt.Errorf("subfs: %w", err)
 	}
 
-	pathToManifests := make(map[string][]interface{})
+	pathToManifests := make(map[string][]any)
 
 	if err := fs.WalkDir(subFS, ".", func(p string, d fs.DirEntry, _ error) error {
 		if p == "." || d.IsDir() {
@@ -68,7 +68,7 @@ func (s *passthroughGenerator) Generate(ctx context.Context, log *logrus.Entry) 
 		}
 
 		splitStrings := tripleHyphen.Split(string(bytes), -1)
-		data := make([]interface{}, len(splitStrings))
+		data := make([]any, len(splitStrings))
 		for i := range splitStrings {
 			data[i] = []byte(splitStrings[i])
 		}

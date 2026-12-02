@@ -32,7 +32,7 @@ import (
 )
 
 // maxConcurrentAcknowledgements is the number of dedicated acknowledgement handlers that may run at once.
-const maxConcurrentAcknowledgements = 2
+const maxConcurrentAcknowledgements = 10
 
 // acknowledgementCapacityFull is the drop reason when all acknowledgement slots are in use.
 const acknowledgementCapacityFull = "acknowledgement_capacity_full"

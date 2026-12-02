@@ -114,6 +114,7 @@ func (c *issueCommentClient) RemoveLabel(org, repo string, number int, label str
 
 // TestDispatchIssueComment exercises the registered callback with the regular execution slot occupied.
 func TestDispatchIssueComment(t *testing.T) {
+	const acknowledgementCapacity = 10
 	const (
 		getPR      string = "get org/repo#123"
 		processing string = "comment org/repo#123: @alice: now processing your pj-rehearse request. Please allow up to 10 minutes for jobs to trigger or cancel."
@@ -123,20 +124,21 @@ func TestDispatchIssueComment(t *testing.T) {
 		removeAck  string = "remove org/repo#123: " + rehearse.RehearsalsAckLabel
 	)
 	tests := []struct {
-		name                 string
-		body                 string
-		action               github.IssueCommentEventAction
-		regularIssue         bool
-		untrustedPR          bool
-		missingPR            bool
-		acknowledgementsFull bool
-		wantQueued           bool
-		wantCalls            []string
+		name                     string
+		body                     string
+		action                   github.IssueCommentEventAction
+		regularIssue             bool
+		untrustedPR              bool
+		missingPR                bool
+		acknowledgementsInFlight int
+		wantQueued               bool
+		wantCalls                []string
 	}{
 		{name: "ack applies the label without commenting when the regular dispatcher is full", body: rehearseAck, wantCalls: []string{getPR, addAck}},
 		{name: "skip applies the label without commenting when the regular dispatcher is full", body: rehearseSkip, wantCalls: []string{getPR, addAck}},
 		{name: "repeated and equivalent acknowledgements apply the label once", body: "context\r\n" + rehearseAck + " \t\r\n" + rehearseAck + "\n" + rehearseSkip + "\n/other-command", wantCalls: []string{getPR, addAck}},
-		{name: "full acknowledgement capacity drops immediately even with room in the regular queue", body: rehearseAck, acknowledgementsFull: true},
+		{name: "ack uses the last dedicated slot when the regular dispatcher is full", body: rehearseAck, acknowledgementsInFlight: acknowledgementCapacity - 1, wantCalls: []string{getPR, addAck}},
+		{name: "full acknowledgement capacity drops immediately even with room in the regular queue", body: rehearseAck, acknowledgementsInFlight: acknowledgementCapacity},
 		{name: "another command waits for an execution slot", body: rehearseReject, wantQueued: true, wantCalls: []string{getPR, processing, removeAck}},
 		{name: "mixed comment queues and executes in order", body: rehearseAck + "\n" + rehearseReject + "\n" + rehearseSkip, wantQueued: true, wantCalls: []string{getPR, processing, addAck, removeAck, addAck}},
 		{name: "rehearsal request drops when both slots are full", body: rehearseNormal, wantCalls: []string{dropped}},
@@ -175,15 +177,19 @@ func TestDispatchIssueComment(t *testing.T) {
 				}
 				s := &server{ghc: ghc}
 				dispatcher := newHandlerDispatcher(1, 1, 5*time.Minute, time.Minute)
+				if capacity := cap(dispatcher.acknowledgementSlots); capacity != acknowledgementCapacity {
+					t.Fatalf("acknowledgement capacity = %d, want %d", capacity, acknowledgementCapacity)
+				}
 				dispatcher.executionSlots <- struct{}{}
+				for range tc.acknowledgementsInFlight {
+					dispatcher.acknowledgementSlots <- struct{}{}
+				}
 				log, logHook := logrustest.NewNullLogger()
 				logger := logrus.NewEntry(log)
 				drops := droppedHandlerRequests.WithLabelValues("acknowledgement_capacity_full")
 				wantDrops := webhookMetricValue(t, drops)
-				if tc.acknowledgementsFull {
-					for range cap(dispatcher.acknowledgementSlots) {
-						dispatcher.acknowledgementSlots <- struct{}{}
-					}
+				acknowledgementsFull := tc.acknowledgementsInFlight == acknowledgementCapacity
+				if acknowledgementsFull {
 					wantDrops++
 				}
 
@@ -196,7 +202,7 @@ func TestDispatchIssueComment(t *testing.T) {
 					<-dispatcher.executionSlots
 					synctest.Wait()
 				} else {
-					if !tc.acknowledgementsFull {
+					if !acknowledgementsFull {
 						dispatcher.queueSlots <- struct{}{}
 					}
 					queued := len(dispatcher.queueSlots)
@@ -205,7 +211,7 @@ func TestDispatchIssueComment(t *testing.T) {
 					if len(dispatcher.executionSlots) != 1 || len(dispatcher.queueSlots) != queued {
 						t.Error("expected regular execution and queue slots to remain unchanged")
 					}
-					if tc.acknowledgementsFull {
+					if acknowledgementsFull {
 						if elapsed := time.Since(started); elapsed != 0 {
 							t.Errorf("overloaded acknowledgement waited %v", elapsed)
 						}
@@ -213,6 +219,9 @@ func TestDispatchIssueComment(t *testing.T) {
 							t.Errorf("expected a warning with the acknowledgement drop reason, got %v", entry)
 						}
 					}
+				}
+				if slots := len(dispatcher.acknowledgementSlots); slots != tc.acknowledgementsInFlight {
+					t.Errorf("occupied acknowledgement slots after dispatch = %d, want %d", slots, tc.acknowledgementsInFlight)
 				}
 				if got := webhookMetricValue(t, drops); got != wantDrops {
 					t.Errorf("acknowledgement drops = %v, want %v", got, wantDrops)

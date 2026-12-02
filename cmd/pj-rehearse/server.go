@@ -11,6 +11,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 
+	"k8s.io/apimachinery/pkg/util/sets"
 	prowconfig "sigs.k8s.io/prow/pkg/config"
 	"sigs.k8s.io/prow/pkg/git/v2"
 	"sigs.k8s.io/prow/pkg/github"
@@ -297,7 +298,7 @@ func (s *server) commentAffectedJobsOnPR(pullRequest *github.PullRequest, logger
 	}
 }
 
-// dispatchIssueComment runs acknowledgement-only PR comments directly and dispatches other commands together through the webhook queue.
+// dispatchIssueComment uses dedicated slots for acknowledgement-only PR comments and the webhook queue for other commands.
 func (s *server) dispatchIssueComment(l *logrus.Entry, event github.IssueCommentEvent, dispatcher *handlerDispatcher, queueTimeoutMinutes int) {
 	if !event.Issue.IsPullRequest() || event.Action != github.IssueCommentActionCreated {
 		return
@@ -306,20 +307,19 @@ func (s *server) dispatchIssueComment(l *logrus.Entry, event github.IssueComment
 	if len(commands) == 0 {
 		return
 	}
-	for _, command := range commands {
-		if command == rehearseAck || command == rehearseSkip {
-			continue
-		}
-		dispatcher.dispatch(l, func() {
-			s.handleIssueComment(l, event, commands, true)
-		}, func(reason string) {
-			notifyDroppedRequest(s.ghc, event.Repo.Owner.Login, event.Repo.Name, event.Issue.Number, event.Comment.User.Login, reason, queueTimeoutMinutes, true, l)
+	if sets.New(rehearseAck, rehearseSkip).HasAll(commands...) {
+		// Ack and skip have the same effect. Process only the first command.
+		command := commands[0]
+		dispatcher.dispatchAcknowledgement(l, func() {
+			s.handleIssueComment(l, event, []string{command}, false)
 		})
 		return
 	}
-	// Prow already invokes this callback in a goroutine.
-	defer recoverWebhookHandler(l)
-	s.handleIssueComment(l, event, commands, false)
+	dispatcher.dispatch(l, func() {
+		s.handleIssueComment(l, event, commands, true)
+	}, func(reason string) {
+		notifyDroppedRequest(s.ghc, event.Repo.Owner.Login, event.Repo.Name, event.Issue.Number, event.Comment.User.Login, reason, queueTimeoutMinutes, true, l)
+	})
 }
 
 // handleIssueComment fetches the pull request and processes the comment's parsed commands.

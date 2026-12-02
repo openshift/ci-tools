@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/sirupsen/logrus"
+	logrustest "github.com/sirupsen/logrus/hooks/test"
 
 	"sigs.k8s.io/prow/pkg/git/localgit"
 	"sigs.k8s.io/prow/pkg/git/v2"
@@ -111,29 +112,31 @@ func (c *issueCommentClient) RemoveLabel(org, repo string, number int, label str
 	return nil
 }
 
-// TestDispatchIssueComment exercises the registered callback's dispatch with no execution slot available.
+// TestDispatchIssueComment exercises the registered callback with the regular execution slot occupied.
 func TestDispatchIssueComment(t *testing.T) {
 	const (
-		getPR      = "get org/repo#123"
-		processing = "comment org/repo#123: @alice: now processing your pj-rehearse request. Please allow up to 10 minutes for jobs to trigger or cancel."
-		untrusted  = "comment org/repo#123: @alice: " + needsOkToTestLabel + " label found, no rehearsals will be run"
-		dropped    = "comment org/repo#123: @alice: your `/pj-rehearse` request was not processed because the request queue is currently full. Please retry in a few minutes."
-		addAck     = "add org/repo#123: " + rehearse.RehearsalsAckLabel
-		removeAck  = "remove org/repo#123: " + rehearse.RehearsalsAckLabel
+		getPR      string = "get org/repo#123"
+		processing string = "comment org/repo#123: @alice: now processing your pj-rehearse request. Please allow up to 10 minutes for jobs to trigger or cancel."
+		untrusted  string = "comment org/repo#123: @alice: " + needsOkToTestLabel + " label found, no rehearsals will be run"
+		dropped    string = "comment org/repo#123: @alice: your `/pj-rehearse` request was not processed because the request queue is currently full. Please retry in a few minutes."
+		addAck     string = "add org/repo#123: " + rehearse.RehearsalsAckLabel
+		removeAck  string = "remove org/repo#123: " + rehearse.RehearsalsAckLabel
 	)
 	tests := []struct {
-		name         string
-		body         string
-		action       github.IssueCommentEventAction
-		regularIssue bool
-		untrustedPR  bool
-		missingPR    bool
-		wantQueued   bool
-		wantCalls    []string
+		name                 string
+		body                 string
+		action               github.IssueCommentEventAction
+		regularIssue         bool
+		untrustedPR          bool
+		missingPR            bool
+		acknowledgementsFull bool
+		wantQueued           bool
+		wantCalls            []string
 	}{
-		{name: "ack applies the label without commenting when both slots are full", body: rehearseAck, wantCalls: []string{getPR, addAck}},
-		{name: "skip applies the label without commenting when both slots are full", body: rehearseSkip, wantCalls: []string{getPR, addAck}},
-		{name: "multiple acknowledgements with trailing whitespace and prose", body: "context\r\n" + rehearseAck + " \t\r\n/pj-rehearse skip\n/other-command", wantCalls: []string{getPR, addAck, addAck}},
+		{name: "ack applies the label without commenting when the regular dispatcher is full", body: rehearseAck, wantCalls: []string{getPR, addAck}},
+		{name: "skip applies the label without commenting when the regular dispatcher is full", body: rehearseSkip, wantCalls: []string{getPR, addAck}},
+		{name: "repeated and equivalent acknowledgements apply the label once", body: "context\r\n" + rehearseAck + " \t\r\n" + rehearseAck + "\n" + rehearseSkip + "\n/other-command", wantCalls: []string{getPR, addAck}},
+		{name: "full acknowledgement capacity drops immediately even with room in the regular queue", body: rehearseAck, acknowledgementsFull: true},
 		{name: "another command waits for an execution slot", body: rehearseReject, wantQueued: true, wantCalls: []string{getPR, processing, removeAck}},
 		{name: "mixed comment queues and executes in order", body: rehearseAck + "\n" + rehearseReject + "\n" + rehearseSkip, wantQueued: true, wantCalls: []string{getPR, processing, addAck, removeAck, addAck}},
 		{name: "rehearsal request drops when both slots are full", body: rehearseNormal, wantCalls: []string{dropped}},
@@ -173,7 +176,16 @@ func TestDispatchIssueComment(t *testing.T) {
 				s := &server{ghc: ghc}
 				dispatcher := newHandlerDispatcher(1, 1, 5*time.Minute, time.Minute)
 				dispatcher.executionSlots <- struct{}{}
-				logger := logrus.NewEntry(logrus.StandardLogger())
+				log, logHook := logrustest.NewNullLogger()
+				logger := logrus.NewEntry(log)
+				drops := droppedHandlerRequests.WithLabelValues("acknowledgement_capacity_full")
+				wantDrops := webhookMetricValue(t, drops)
+				if tc.acknowledgementsFull {
+					for range cap(dispatcher.acknowledgementSlots) {
+						dispatcher.acknowledgementSlots <- struct{}{}
+					}
+					wantDrops++
+				}
 
 				if tc.wantQueued {
 					go s.dispatchIssueComment(logger, event, dispatcher, 5)
@@ -184,11 +196,26 @@ func TestDispatchIssueComment(t *testing.T) {
 					<-dispatcher.executionSlots
 					synctest.Wait()
 				} else {
-					dispatcher.queueSlots <- struct{}{}
-					s.dispatchIssueComment(logger, event, dispatcher, 5)
-					if len(dispatcher.executionSlots) != 1 || len(dispatcher.queueSlots) != 1 {
-						t.Error("expected execution and queue slots to remain full")
+					if !tc.acknowledgementsFull {
+						dispatcher.queueSlots <- struct{}{}
 					}
+					queued := len(dispatcher.queueSlots)
+					started := time.Now()
+					s.dispatchIssueComment(logger, event, dispatcher, 5)
+					if len(dispatcher.executionSlots) != 1 || len(dispatcher.queueSlots) != queued {
+						t.Error("expected regular execution and queue slots to remain unchanged")
+					}
+					if tc.acknowledgementsFull {
+						if elapsed := time.Since(started); elapsed != 0 {
+							t.Errorf("overloaded acknowledgement waited %v", elapsed)
+						}
+						if entry := logHook.LastEntry(); entry == nil || entry.Level != logrus.WarnLevel || entry.Data["reason"] != "acknowledgement_capacity_full" {
+							t.Errorf("expected a warning with the acknowledgement drop reason, got %v", entry)
+						}
+					}
+				}
+				if got := webhookMetricValue(t, drops); got != wantDrops {
+					t.Errorf("acknowledgement drops = %v, want %v", got, wantDrops)
 				}
 				if diff := cmp.Diff(tc.wantCalls, ghc.calls); diff != "" {
 					t.Errorf("unexpected GitHub calls (-want +got):\n%s", diff)

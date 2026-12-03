@@ -1714,6 +1714,11 @@ func TestValidateNodeArchitecturePayloads(t *testing.T) {
 			releases: latestIntegrationRelease("ocp-arm64", true),
 		},
 		{
+			name:     "arm64 image is assembled into a private arm64 payload",
+			images:   []api.ProjectDirectoryImageBuildStepConfiguration{armImage, defaultImage},
+			releases: latestIntegrationRelease("ocp-arm64-priv", true),
+		},
+		{
 			name:     "arm64 image is not assembled into the release when built images are not included",
 			images:   []api.ProjectDirectoryImageBuildStepConfiguration{armImage},
 			releases: latestIntegrationRelease("ocp", false),
@@ -1746,6 +1751,12 @@ func TestValidateNodeArchitecturePayloads(t *testing.T) {
 			images:   []api.ProjectDirectoryImageBuildStepConfiguration{amdImage},
 			releases: latestIntegrationRelease("ocp-arm64", true),
 			expected: []error{errors.New("images[0]: image amd-tool is built only for node_architecture amd64, but releases.latest.integration assembles the latest release with built images from namespace ocp-arm64, whose payload architecture is arm64; assemble it from an integration stream of the same architecture or without include_built_images")},
+		},
+		{
+			name:     "amd64 image cannot be assembled into a private arm64 payload",
+			images:   []api.ProjectDirectoryImageBuildStepConfiguration{amdImage},
+			releases: latestIntegrationRelease("ocp-arm64-priv", true),
+			expected: []error{errors.New("images[0]: image amd-tool is built only for node_architecture amd64, but releases.latest.integration assembles the latest release with built images from namespace ocp-arm64-priv, whose payload architecture is arm64; assemble it from an integration stream of the same architecture or without include_built_images")},
 		},
 		{
 			name:        "arm64 image cannot be promoted to an official namespace",
@@ -1823,7 +1834,12 @@ func TestReleasePayloadArchitecture(t *testing.T) {
 		{name: "ppc64le suffix", namespace: "ocp-ppc64le", expected: api.ReleaseArchitecturePPC64le},
 		{name: "s390x suffix", namespace: "ocp-s390x", expected: api.ReleaseArchitectureS390x},
 		{name: "multi suffix", namespace: "ocp-multi", expected: api.ReleaseArchitectureMULTI},
-		{name: "only the last suffix is considered", namespace: "ocp-arm64-priv", expected: api.ReleaseArchitectureAMD64},
+		{name: "arm64 suffix of a private namespace", namespace: "ocp-arm64-priv", expected: api.ReleaseArchitectureARM64},
+		{name: "ppc64le suffix of a private namespace", namespace: "ocp-ppc64le-priv", expected: api.ReleaseArchitecturePPC64le},
+		{name: "s390x suffix of a private namespace", namespace: "ocp-s390x-priv", expected: api.ReleaseArchitectureS390x},
+		{name: "multi suffix of a private namespace", namespace: "ocp-multi-priv", expected: api.ReleaseArchitectureMULTI},
+		{name: "only a single trailing private suffix is stripped", namespace: "ocp-arm64-priv-priv", expected: api.ReleaseArchitectureAMD64},
+		{name: "a non-architecture suffix of a private namespace holds amd64 payload images", namespace: "ocp-foo-priv", expected: api.ReleaseArchitectureAMD64},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {

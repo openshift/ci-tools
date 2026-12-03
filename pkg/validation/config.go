@@ -479,8 +479,10 @@ func validateNodeArchitecturePayloads(ctx *configContext, config *api.ReleaseBui
 // releasePayloadArchitecture returns the architecture of release payloads assembled from
 // integration streams in namespace. It follows the release controller convention of suffixing
 // the namespace with the architecture for non-amd64 payloads (for example ocp-arm64 or
-// ocp-multi); any other namespace holds amd64 payload images.
+// ocp-multi), optionally followed by a single -priv suffix for the private counterpart (for
+// example ocp-arm64-priv); any other namespace, including ocp-priv, holds amd64 payload images.
 func releasePayloadArchitecture(namespace string) api.ReleaseArchitecture {
+	namespace = strings.TrimSuffix(namespace, "-priv")
 	separator := strings.LastIndex(namespace, "-")
 	if separator == -1 {
 		return api.ReleaseArchitectureAMD64

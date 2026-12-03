@@ -635,6 +635,61 @@ func TestValidateImages(t *testing.T) {
 				errors.New("images[0]: invalid architecture: foo. Use one of amd64, arm64, ppc64le, s390x"),
 			},
 		},
+		{
+			name: "arm64 node architecture with a redundant arm64 capability and other capabilities is valid",
+			input: []api.ProjectDirectoryImageBuildStepConfiguration{{
+				To:               "arm-tool",
+				NodeArchitecture: api.NodeArchitectureARM64,
+				Capabilities:     []string{"arm64", "intranet"},
+			}},
+		},
+		{
+			name: "invalid node architecture",
+			input: []api.ProjectDirectoryImageBuildStepConfiguration{{
+				To:               "arm-tool",
+				NodeArchitecture: "aarch64",
+			}},
+			output: []error{
+				errors.New("images[0]: node_architecture: invalid node architecture aarch64, expected one of amd64, arm64, s390x or ppc64le"),
+			},
+		},
+		{
+			name: "node architecture cannot be combined with multi_arch or other architectures",
+			input: []api.ProjectDirectoryImageBuildStepConfiguration{{
+				To:                      "arm-tool",
+				NodeArchitecture:        api.NodeArchitectureARM64,
+				MultiArch:               true,
+				AdditionalArchitectures: []string{"ppc64le"},
+				Capabilities:            []string{"amd64"},
+			}},
+			output: []error{
+				errors.New("images[0]: node_architecture and multi_arch are mutually exclusive"),
+				errors.New("images[0]: node_architecture arm64 cannot be combined with architecture amd64 in capabilities or additional_architectures"),
+				errors.New("images[0]: node_architecture arm64 cannot be combined with architecture ppc64le in capabilities or additional_architectures"),
+			},
+		},
+		{
+			name: "images built from or with inputs from a node architecture image must use the same node architecture",
+			input: []api.ProjectDirectoryImageBuildStepConfiguration{
+				{To: "arm-base", NodeArchitecture: api.NodeArchitectureARM64},
+				{To: "arm-child", From: "arm-base", NodeArchitecture: api.NodeArchitectureARM64},
+				{To: "default-child", From: "arm-base"},
+				{
+					To:                               "multi-child",
+					ProjectDirectoryImageBuildInputs: api.ProjectDirectoryImageBuildInputs{Inputs: map[string]api.ImageBuildInputs{"arm-base": {As: []string{"base"}}}},
+					Capabilities:                     []string{"arm64"},
+				},
+				{To: "amd-child", From: "arm-base", NodeArchitecture: api.NodeArchitectureAMD64},
+				{To: "amd-base", NodeArchitecture: api.NodeArchitectureAMD64},
+				{To: "default-child-of-amd-base", From: "amd-base"},
+			},
+			output: []error{
+				errors.New("images[2]: depends on image arm-base, which is built only for node_architecture arm64, so node_architecture must be set to arm64"),
+				errors.New("images[3]: depends on image arm-base, which is built only for node_architecture arm64, so node_architecture must be set to arm64"),
+				errors.New("images[4]: depends on image arm-base, which is built only for node_architecture arm64, so node_architecture must be set to arm64"),
+				errors.New("images[6]: depends on image amd-base, which is built only for node_architecture amd64, so node_architecture must be set to amd64"),
+			},
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1631,6 +1686,150 @@ func TestValidateReleaseBuildConfiguration(t *testing.T) {
 			tc.input.Resources = map[string]api.ResourceRequirements{"*": {Requests: map[string]string{"cpu": "1"}}}
 			err := validateReleaseBuildConfiguration(tc.input, "org", "repo", tc.mergedConfig)
 			testhelper.Diff(t, "error", err, tc.expected, testhelper.EquateErrorMessage)
+		})
+	}
+}
+
+func TestValidateNodeArchitecturePayloads(t *testing.T) {
+	armImage := api.ProjectDirectoryImageBuildStepConfiguration{To: "arm-tool", NodeArchitecture: api.NodeArchitectureARM64}
+	amdImage := api.ProjectDirectoryImageBuildStepConfiguration{To: "amd-tool", NodeArchitecture: api.NodeArchitectureAMD64}
+	defaultImage := api.ProjectDirectoryImageBuildStepConfiguration{To: "tool"}
+	testCases := []struct {
+		name        string
+		images      []api.ProjectDirectoryImageBuildStepConfiguration
+		tagSpec     *api.ReleaseTagConfiguration
+		releases    map[string]api.UnresolvedRelease
+		promotionTo []api.PromotionTarget
+		expected    []error
+	}{
+		{
+			name:        "default images are not restricted by payload architecture",
+			images:      []api.ProjectDirectoryImageBuildStepConfiguration{defaultImage},
+			releases:    latestIntegrationRelease("ocp-arm64", true),
+			promotionTo: []api.PromotionTarget{{Namespace: "ocp", Name: "4.21"}},
+		},
+		{
+			name:     "arm64 image is assembled into an arm64 payload",
+			images:   []api.ProjectDirectoryImageBuildStepConfiguration{armImage, defaultImage},
+			releases: latestIntegrationRelease("ocp-arm64", true),
+		},
+		{
+			name:     "arm64 image is not assembled into the release when built images are not included",
+			images:   []api.ProjectDirectoryImageBuildStepConfiguration{armImage},
+			releases: latestIntegrationRelease("ocp", false),
+		},
+		{
+			name:     "arm64 image cannot be assembled into an amd64 payload",
+			images:   []api.ProjectDirectoryImageBuildStepConfiguration{armImage},
+			releases: latestIntegrationRelease("ocp-priv", true),
+			expected: []error{errors.New("images[0]: image arm-tool is built only for node_architecture arm64, but releases.latest.integration assembles the latest release with built images from namespace ocp-priv, whose payload architecture is amd64; assemble it from an integration stream of the same architecture or without include_built_images")},
+		},
+		{
+			name:     "arm64 image cannot be assembled into a multi payload",
+			images:   []api.ProjectDirectoryImageBuildStepConfiguration{armImage},
+			releases: latestIntegrationRelease("ocp-multi", true),
+			expected: []error{errors.New("images[0]: image arm-tool is built only for node_architecture arm64, but releases.latest.integration assembles the latest release with built images from namespace ocp-multi, whose payload architecture is multi; assemble it from an integration stream of the same architecture or without include_built_images")},
+		},
+		{
+			name:     "arm64 image cannot be assembled into the amd64 payload of tag_specification",
+			images:   []api.ProjectDirectoryImageBuildStepConfiguration{armImage},
+			tagSpec:  &api.ReleaseTagConfiguration{Namespace: "ocp", Name: "4.21"},
+			expected: []error{errors.New("images[0]: image arm-tool is built only for node_architecture arm64, but tag_specification assembles the latest release with built images from namespace ocp, whose payload architecture is amd64; assemble it from an integration stream of the same architecture or without include_built_images")},
+		},
+		{
+			name:    "amd64 image is assembled into the amd64 payload of tag_specification",
+			images:  []api.ProjectDirectoryImageBuildStepConfiguration{amdImage},
+			tagSpec: &api.ReleaseTagConfiguration{Namespace: "ocp", Name: "4.21"},
+		},
+		{
+			name:     "amd64 image cannot be assembled into an arm64 payload",
+			images:   []api.ProjectDirectoryImageBuildStepConfiguration{amdImage},
+			releases: latestIntegrationRelease("ocp-arm64", true),
+			expected: []error{errors.New("images[0]: image amd-tool is built only for node_architecture amd64, but releases.latest.integration assembles the latest release with built images from namespace ocp-arm64, whose payload architecture is arm64; assemble it from an integration stream of the same architecture or without include_built_images")},
+		},
+		{
+			name:        "arm64 image cannot be promoted to an official namespace",
+			images:      []api.ProjectDirectoryImageBuildStepConfiguration{armImage, amdImage},
+			promotionTo: []api.PromotionTarget{{Namespace: "ocp", Name: "4.21"}},
+			expected:    []error{errors.New("images[0]: image arm-tool is built only for node_architecture arm64 and cannot be promoted to namespace ocp, which feeds amd64 release payloads; exclude it with excluded_images and do not promote it through additional_images")},
+		},
+		{
+			name:        "arm64 image excluded from official promotion",
+			images:      []api.ProjectDirectoryImageBuildStepConfiguration{armImage},
+			promotionTo: []api.PromotionTarget{{Namespace: "ocp", Name: "4.21", ExcludedImages: []string{"arm-tool"}}, {Namespace: "origin", Name: "4.21", ExcludedImages: []string{api.PromotionExcludeImageWildcard}}},
+		},
+		{
+			name:        "arm64 image promoted to an official namespace through additional_images",
+			images:      []api.ProjectDirectoryImageBuildStepConfiguration{armImage},
+			promotionTo: []api.PromotionTarget{{Namespace: "ocp", Name: "4.21", ExcludedImages: []string{api.PromotionExcludeImageWildcard}, AdditionalImages: map[string]string{"alias": "arm-tool"}}},
+			expected:    []error{errors.New("images[0]: image arm-tool is built only for node_architecture arm64 and cannot be promoted to namespace ocp, which feeds amd64 release payloads; exclude it with excluded_images and do not promote it through additional_images")},
+		},
+		{
+			name:        "arm64 image cannot be promoted to the ocp-priv integration namespace",
+			images:      []api.ProjectDirectoryImageBuildStepConfiguration{armImage},
+			promotionTo: []api.PromotionTarget{{Namespace: "ocp-priv", Name: "4.21-priv"}},
+			expected:    []error{errors.New("images[0]: image arm-tool is built only for node_architecture arm64 and cannot be promoted to namespace ocp-priv, which feeds amd64 release payloads; exclude it with excluded_images and do not promote it through additional_images")},
+		},
+		{
+			name:        "arm64 image with a disabled official promotion target",
+			images:      []api.ProjectDirectoryImageBuildStepConfiguration{armImage},
+			promotionTo: []api.PromotionTarget{{Namespace: "ocp", Name: "4.21", Disabled: true}},
+		},
+		{
+			name: "optional arm64 image is only promoted through additional_images",
+			images: []api.ProjectDirectoryImageBuildStepConfiguration{
+				{To: "optional-arm-tool", NodeArchitecture: api.NodeArchitectureARM64, Optional: true},
+				{To: "aliased-arm-tool", NodeArchitecture: api.NodeArchitectureARM64, Optional: true},
+			},
+			promotionTo: []api.PromotionTarget{{Namespace: "ocp", Name: "4.21", AdditionalImages: map[string]string{"alias": "aliased-arm-tool"}}},
+			expected:    []error{errors.New("images[1]: image aliased-arm-tool is built only for node_architecture arm64 and cannot be promoted to namespace ocp, which feeds amd64 release payloads; exclude it with excluded_images and do not promote it through additional_images")},
+		},
+		{
+			name:        "arm64 image promoted to a non-official namespace",
+			images:      []api.ProjectDirectoryImageBuildStepConfiguration{armImage},
+			promotionTo: []api.PromotionTarget{{Namespace: "ci", Name: "arm-tools"}},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := &api.ReleaseBuildConfiguration{
+				InputConfiguration: api.InputConfiguration{ReleaseTagConfiguration: tc.tagSpec, Releases: tc.releases},
+				Images:             api.ImageConfiguration{Items: tc.images},
+			}
+			if tc.promotionTo != nil {
+				config.PromotionConfiguration = &api.PromotionConfiguration{Targets: tc.promotionTo}
+			}
+			testhelper.Diff(t, "errors", validateNodeArchitecturePayloads(NewConfigContext().AddField("images"), config), tc.expected, testhelper.EquateErrorMessage)
+		})
+	}
+}
+
+// latestIntegrationRelease returns releases holding a `latest` release assembled from the 4.21
+// integration stream in namespace.
+func latestIntegrationRelease(namespace string, includeBuiltImages bool) map[string]api.UnresolvedRelease {
+	return map[string]api.UnresolvedRelease{api.LatestReleaseName: {Integration: &api.Integration{Namespace: namespace, Name: "4.21", IncludeBuiltImages: includeBuiltImages}}}
+}
+
+func TestReleasePayloadArchitecture(t *testing.T) {
+	testCases := []struct {
+		name      string
+		namespace string
+		expected  api.ReleaseArchitecture
+	}{
+		{name: "ocp holds amd64 payload images", namespace: "ocp", expected: api.ReleaseArchitectureAMD64},
+		{name: "origin holds amd64 payload images", namespace: "origin", expected: api.ReleaseArchitectureAMD64},
+		{name: "a non-architecture suffix holds amd64 payload images", namespace: "ocp-priv", expected: api.ReleaseArchitectureAMD64},
+		{name: "arm64 suffix", namespace: "ocp-arm64", expected: api.ReleaseArchitectureARM64},
+		{name: "ppc64le suffix", namespace: "ocp-ppc64le", expected: api.ReleaseArchitecturePPC64le},
+		{name: "s390x suffix", namespace: "ocp-s390x", expected: api.ReleaseArchitectureS390x},
+		{name: "multi suffix", namespace: "ocp-multi", expected: api.ReleaseArchitectureMULTI},
+		{name: "only the last suffix is considered", namespace: "ocp-arm64-priv", expected: api.ReleaseArchitectureAMD64},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if actual := releasePayloadArchitecture(tc.namespace); actual != tc.expected {
+				t.Errorf("expected %s, got %s", tc.expected, actual)
+			}
 		})
 	}
 }

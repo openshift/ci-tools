@@ -525,17 +525,33 @@ func handleBuilds(ctx context.Context, buildClient BuildClient, podClient kubern
 }
 
 // pinBuildToSingleArchNode pins a non-manifest-listed build (bundle images) to nodes of the one
-// architecture every pipeline manifest list is guaranteed to contain: constructMultiArchBuilds
+// architecture every manifest list it consumes is guaranteed to contain: constructMultiArchBuilds
 // builds NodeArchitectureAMD64 by default and AdditionalArchitectures/Capabilities are additive
 // (see ProjectDirectoryImageBuildStepConfiguration.AllCapabilities and ResolveMultiArch), so amd64
-// nodes can always resolve the build's inputs. Selector keys other than the architecture label are
-// merged rather than replaced so a selector set earlier on the build survives; any pre-existing
-// architecture value is intentionally overwritten with the pinned architecture.
+// nodes can always resolve the build's inputs.
 func pinBuildToSingleArchNode(build *buildapi.Build) {
+	pinBuildToNodeArchitecture(build, api.NodeArchitectureAMD64)
+}
+
+// pinBuildToNodeArchitecture sets the build's architecture node selector to arch. Selector keys
+// other than the architecture label are merged rather than replaced so a selector set earlier on
+// the build survives; any pre-existing architecture value is intentionally overwritten.
+func pinBuildToNodeArchitecture(build *buildapi.Build, arch api.NodeArchitecture) {
 	if build.Spec.NodeSelector == nil {
 		build.Spec.NodeSelector = map[string]string{}
 	}
-	build.Spec.NodeSelector[corev1.LabelArchStable] = string(api.NodeArchitectureAMD64)
+	build.Spec.NodeSelector[corev1.LabelArchStable] = string(arch)
+}
+
+// buildArchitectures returns the architectures handleBuilds builds for a step with the given
+// architectures: the architectures themselves, or amd64 when there are none, which is the
+// default of constructMultiArchBuilds. Steps report it from ResolveMultiArch so that the steps
+// they depend on are also built for amd64 when they are.
+func buildArchitectures(architectures sets.Set[string]) sets.Set[string] {
+	if architectures.Len() == 0 {
+		return sets.New[string](string(api.NodeArchitectureAMD64))
+	}
+	return architectures
 }
 
 // constructMultiArchBuilds gets a specific build and constructs multiple builds for each architecture.
@@ -852,7 +868,7 @@ func (s *sourceStep) Objects() []ctrlruntimeclient.Object {
 }
 
 func (s *sourceStep) ResolveMultiArch() sets.Set[string] {
-	return s.architectures
+	return buildArchitectures(s.architectures)
 }
 
 func (s *sourceStep) AddArchitectures(archs []string) {

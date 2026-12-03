@@ -451,3 +451,50 @@ func TestResolveClusterProfiles(t *testing.T) {
 		})
 	}
 }
+
+func TestJobCapabilities(t *testing.T) {
+	testCases := []struct {
+		name     string
+		config   ProjectDirectoryImageBuildStepConfiguration
+		expected []string
+	}{
+		{
+			name:     "default image requests no capability",
+			config:   ProjectDirectoryImageBuildStepConfiguration{},
+			expected: []string{},
+		},
+		{
+			name: "capabilities and additional architectures are merged",
+			config: ProjectDirectoryImageBuildStepConfiguration{
+				Capabilities:            []string{"intranet", "arm64"},
+				AdditionalArchitectures: []string{"ppc64le"},
+			},
+			expected: []string{"arm64", "intranet", "ppc64le"},
+		},
+		{
+			name:     "arm64 node architecture is requested",
+			config:   ProjectDirectoryImageBuildStepConfiguration{NodeArchitecture: NodeArchitectureARM64},
+			expected: []string{"arm64"},
+		},
+		{
+			name: "arm64 node architecture is deduplicated with capabilities",
+			config: ProjectDirectoryImageBuildStepConfiguration{
+				NodeArchitecture: NodeArchitectureARM64,
+				Capabilities:     []string{"arm64", "intranet"},
+			},
+			expected: []string{"arm64", "intranet"},
+		},
+		{
+			name:     "amd64 node architecture is the default and requests no capability",
+			config:   ProjectDirectoryImageBuildStepConfiguration{NodeArchitecture: NodeArchitectureAMD64},
+			expected: []string{},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if diff := cmp.Diff(tc.expected, tc.config.JobCapabilities()); diff != "" {
+				t.Errorf("unexpected result (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

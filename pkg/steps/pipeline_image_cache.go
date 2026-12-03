@@ -103,7 +103,7 @@ func (s *pipelineImageCacheStep) Objects() []ctrlruntimeclient.Object {
 }
 
 func (s *pipelineImageCacheStep) ResolveMultiArch() sets.Set[string] {
-	return s.architectures
+	return buildArchitectures(s.architectures)
 }
 
 func (s *pipelineImageCacheStep) AddArchitectures(archs []string) {

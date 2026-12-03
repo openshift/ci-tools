@@ -459,7 +459,7 @@ func injectCapabilities(labels map[string]string, capabilities []string) {
 
 func injectCapabilitiesForImgJobs(g *prowJobBaseBuilder, imagesConfig []cioperatorapi.ProjectDirectoryImageBuildStepConfiguration) {
 	for _, img := range imagesConfig {
-		for _, c := range img.AllCapabilities() {
+		for _, c := range img.JobCapabilities() {
 			g.WithLabel(fmt.Sprintf("capability/%s", c), c)
 		}
 	}
@@ -574,7 +574,7 @@ func projectImageCapabilitiesForTest(config *cioperatorapi.ReleaseBuildConfigura
 
 	capabilities := sets.New[string]()
 	for imageName := range requiredImages {
-		capabilities.Insert(images[imageName].AllCapabilities()...)
+		capabilities.Insert(images[imageName].JobCapabilities()...)
 	}
 	return sets.List(capabilities)
 }

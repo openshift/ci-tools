@@ -226,6 +226,16 @@ const ciOperatorReferenceYaml = "# The list of base images describe\n" +
 	"          # MultiArch means the build step is built for multiple architectures if available. Defaults to false.\n" +
 	"          # DEPRECATED: use AdditionalArchitectures instead\n" +
 	"          multi_arch: true\n" +
+	"          # NodeArchitecture, when set, builds the image only for this architecture\n" +
+	"          # instead of the default amd64. The image is built as a single-architecture\n" +
+	"          # image on nodes of that architecture and no amd64 build is created, even\n" +
+	"          # when dependent steps run on other architectures. Images built from it or\n" +
+	"          # using it in inputs must set the same node_architecture, and tests or steps\n" +
+	"          # that run it must set the matching node_architecture. It cannot be combined\n" +
+	"          # with multi_arch or with a different architecture listed in capabilities or\n" +
+	"          # additional_architectures, and the image cannot be assembled into or\n" +
+	"          # promoted to release payloads of another architecture.\n" +
+	"          node_architecture: ' '\n" +
 	"          # Optional means the build step is not built, published, or\n" +
 	"          # promoted unless explicitly targeted. Use for builds which\n" +
 	"          # are invoked only when testing certain parts of the repo.\n" +
@@ -515,6 +525,16 @@ const ciOperatorReferenceYaml = "# The list of base images describe\n" +
 	"        # MultiArch means the build step is built for multiple architectures if available. Defaults to false.\n" +
 	"        # DEPRECATED: use AdditionalArchitectures instead\n" +
 	"        multi_arch: true\n" +
+	"        # NodeArchitecture, when set, builds the image only for this architecture\n" +
+	"        # instead of the default amd64. The image is built as a single-architecture\n" +
+	"        # image on nodes of that architecture and no amd64 build is created, even\n" +
+	"        # when dependent steps run on other architectures. Images built from it or\n" +
+	"        # using it in inputs must set the same node_architecture, and tests or steps\n" +
+	"        # that run it must set the matching node_architecture. It cannot be combined\n" +
+	"        # with multi_arch or with a different architecture listed in capabilities or\n" +
+	"        # additional_architectures, and the image cannot be assembled into or\n" +
+	"        # promoted to release payloads of another architecture.\n" +
+	"        node_architecture: ' '\n" +
 	"        # Optional means the build step is not built, published, or\n" +
 	"        # promoted unless explicitly targeted. Use for builds which\n" +
 	"        # are invoked only when testing certain parts of the repo.\n" +

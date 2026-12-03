@@ -188,6 +188,7 @@ func (v *Validator) validateConfiguration(ctx *configContext, config *api.Releas
 
 	validationErrors = append(validationErrors, validateReleases("releases", config.Releases, config.ReleaseTagConfiguration != nil)...)
 	validationErrors = append(validationErrors, validateImageConfiguration(ctx.AddField("images"), config.Images)...)
+	validationErrors = append(validationErrors, validateNodeArchitecturePayloads(ctx.AddField("images"), config)...)
 	validationErrors = append(validationErrors, v.ValidateTestStepConfiguration(ctx, config, resolved)...)
 	// this validation brings together a large amount of data from separate
 	// parts of the configuration, so it's written as a standalone method
@@ -383,9 +384,127 @@ func ValidateImages(ctx *configContext, images []api.ProjectDirectoryImageBuildS
 				validationErrors = append(validationErrors, ctxN.errorf("invalid capability %q: %s", cap, strings.Join(errs, "; ")))
 			}
 		}
+		validationErrors = append(validationErrors, validateImageNodeArchitecture(ctxN, image)...)
+	}
+	validationErrors = append(validationErrors, validateNodeArchitectureDependencies(ctx, images)...)
+	return validationErrors
+}
 
+// validateImageNodeArchitecture returns errors when an image's node_architecture is not a valid
+// architecture or is combined with multi_arch or with a different architecture listed in
+// capabilities or additional_architectures.
+func validateImageNodeArchitecture(ctx *configContext, image api.ProjectDirectoryImageBuildStepConfiguration) []error {
+	if image.NodeArchitecture == "" {
+		return nil
+	}
+	if err := image.NodeArchitecture.Validate(); err != nil {
+		return []error{ctx.errorf("node_architecture: %v", err)}
+	}
+	var validationErrors []error
+	if image.MultiArch {
+		validationErrors = append(validationErrors, ctx.errorf("node_architecture and multi_arch are mutually exclusive"))
+	}
+	for _, arch := range image.ArchitectureCapabilities() {
+		if arch != string(image.NodeArchitecture) {
+			validationErrors = append(validationErrors, ctx.errorf("node_architecture %s cannot be combined with architecture %s in capabilities or additional_architectures", image.NodeArchitecture, arch))
+		}
 	}
 	return validationErrors
+}
+
+// validateNodeArchitectureDependencies returns an error for every image whose from or inputs
+// reference an image restricted to a node_architecture without declaring the same
+// node_architecture, as the referenced image is not built for any other architecture.
+func validateNodeArchitectureDependencies(ctx *configContext, images []api.ProjectDirectoryImageBuildStepConfiguration) []error {
+	architectures := map[string]api.NodeArchitecture{}
+	for _, image := range images {
+		if image.NodeArchitecture != "" {
+			architectures[string(image.To)] = image.NodeArchitecture
+		}
+	}
+	if len(architectures) == 0 {
+		return nil
+	}
+	var validationErrors []error
+	for i, image := range images {
+		dependencies := sets.KeySet(image.Inputs).Insert(string(image.From))
+		for _, dependency := range sets.List(dependencies) {
+			arch, restricted := architectures[dependency]
+			if !restricted || arch == image.NodeArchitecture {
+				continue
+			}
+			validationErrors = append(validationErrors, ctx.addIndex(i).errorf("depends on image %s, which is built only for node_architecture %s, so node_architecture must be set to %s", dependency, arch, arch))
+		}
+	}
+	return validationErrors
+}
+
+// validateNodeArchitecturePayloads returns errors when an image restricted to a node_architecture
+// would end up in a release payload of a different architecture: the `latest` release assembled
+// with built images (implicitly with tag_specification, or with include_built_images on its
+// integration stream) or an enabled promotion target in an integration namespace (ocp, origin or
+// ocp-priv), whose streams feed amd64 payloads.
+func validateNodeArchitecturePayloads(ctx *configContext, config *api.ReleaseBuildConfiguration) []error {
+	var assembledFrom, assembledNamespace string
+	if config.InputConfiguration.ReleaseTagConfiguration != nil {
+		assembledFrom, assembledNamespace = "tag_specification", config.InputConfiguration.ReleaseTagConfiguration.Namespace
+	}
+	if latest, ok := config.Releases[api.LatestReleaseName]; ok && latest.Integration != nil && latest.Integration.IncludeBuiltImages {
+		assembledFrom, assembledNamespace = fmt.Sprintf("releases.%s.integration", api.LatestReleaseName), latest.Integration.Namespace
+	}
+
+	var validationErrors []error
+	for i, image := range config.Images.Items {
+		if image.NodeArchitecture == "" {
+			continue
+		}
+		ctxN := ctx.addIndex(i)
+		if assembledFrom != "" {
+			if payloadArch := releasePayloadArchitecture(assembledNamespace); payloadArch != api.ReleaseArchitecture(image.NodeArchitecture) {
+				validationErrors = append(validationErrors, ctxN.errorf("image %s is built only for node_architecture %s, but %s assembles the %s release with built images from namespace %s, whose payload architecture is %s; assemble it from an integration stream of the same architecture or without include_built_images", image.To, image.NodeArchitecture, assembledFrom, api.LatestReleaseName, assembledNamespace, payloadArch))
+			}
+		}
+		if image.NodeArchitecture == api.NodeArchitectureAMD64 {
+			continue
+		}
+		for _, target := range api.PromotionTargets(config.PromotionConfiguration) {
+			if !target.Disabled && api.RefersToQuayReferenceImage(target.Namespace, api.WithOKD) && promotionTargetIncludesImage(target, image) {
+				validationErrors = append(validationErrors, ctxN.errorf("image %s is built only for node_architecture %s and cannot be promoted to namespace %s, which feeds amd64 release payloads; exclude it with excluded_images and do not promote it through additional_images", image.To, image.NodeArchitecture, target.Namespace))
+			}
+		}
+	}
+	return validationErrors
+}
+
+// releasePayloadArchitecture returns the architecture of release payloads assembled from
+// integration streams in namespace. It follows the release controller convention of suffixing
+// the namespace with the architecture for non-amd64 payloads (for example ocp-arm64 or
+// ocp-multi); any other namespace holds amd64 payload images.
+func releasePayloadArchitecture(namespace string) api.ReleaseArchitecture {
+	separator := strings.LastIndex(namespace, "-")
+	if separator == -1 {
+		return api.ReleaseArchitectureAMD64
+	}
+	switch arch := api.ReleaseArchitecture(namespace[separator+1:]); arch {
+	case api.ReleaseArchitectureARM64, api.ReleaseArchitecturePPC64le, api.ReleaseArchitectureS390x, api.ReleaseArchitectureMULTI:
+		return arch
+	}
+	return api.ReleaseArchitectureAMD64
+}
+
+// promotionTargetIncludesImage reports whether target promotes image by default: when
+// additional_images promotes it under any name, or when it is neither optional nor excluded.
+func promotionTargetIncludesImage(target api.PromotionTarget, image api.ProjectDirectoryImageBuildStepConfiguration) bool {
+	for _, source := range target.AdditionalImages {
+		if source == string(image.To) {
+			return true
+		}
+	}
+	if image.Optional {
+		return false
+	}
+	excluded := sets.New[string](target.ExcludedImages...)
+	return !excluded.Has(string(image.To)) && !excluded.Has(api.PromotionExcludeImageWildcard)
 }
 
 func ValidateOperator(ctx *configContext, config *api.ReleaseBuildConfiguration) []error {

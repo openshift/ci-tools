@@ -1679,6 +1679,17 @@ type ProjectDirectoryImageBuildStepConfiguration struct {
 	// DEPRECATED: use Capabilities instead
 	AdditionalArchitectures []string `json:"additional_architectures,omitempty"`
 
+	// NodeArchitecture, when set, builds the image only for this architecture
+	// instead of the default amd64. The image is built as a single-architecture
+	// image on nodes of that architecture and no amd64 build is created, even
+	// when dependent steps run on other architectures. Images built from it or
+	// using it in inputs must set the same node_architecture, and tests or steps
+	// that run it must set the matching node_architecture. It cannot be combined
+	// with multi_arch or with a different architecture listed in capabilities or
+	// additional_architectures, and the image cannot be assembled into or
+	// promoted to release payloads of another architecture.
+	NodeArchitecture NodeArchitecture `json:"node_architecture,omitempty"`
+
 	// Ref is an optional string linking to the extra_ref in "org.repo" format that this belongs to
 	Ref string `json:"ref,omitempty"`
 
@@ -1730,6 +1741,17 @@ func (p *ProjectDirectoryImageBuildStepConfiguration) ArchitectureCapabilities()
 		}
 	}
 	return arches
+}
+
+// JobCapabilities returns the deduplicated, sorted capabilities that jobs
+// building this image must request: AllCapabilities plus NodeArchitecture when
+// it is set to an architecture other than the default amd64.
+func (p *ProjectDirectoryImageBuildStepConfiguration) JobCapabilities() []string {
+	capabilities := sets.New[string](p.AllCapabilities()...)
+	if p.NodeArchitecture != "" && p.NodeArchitecture != NodeArchitectureAMD64 {
+		capabilities.Insert(string(p.NodeArchitecture))
+	}
+	return sets.List(capabilities)
 }
 
 // ProjectDirectoryImageBuildInputs holds inputs for an image build from the repo under test

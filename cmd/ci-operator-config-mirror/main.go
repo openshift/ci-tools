@@ -66,14 +66,16 @@ func (o *options) validate() error {
 
 type configsByRepo map[string][]config.DataWithInfo
 
-func (d configsByRepo) cleanDestinationSubdirs(destinationOrgPath string) error {
+// cleanDestinationSubdirs deletes every repository directory under
+// destinationOrgPath except those named in preserved.
+func cleanDestinationSubdirs(destinationOrgPath string, preserved sets.Set[string]) error {
 	contents, err := os.ReadDir(destinationOrgPath)
 	if err != nil {
 		return fmt.Errorf("failed to read directory %s: %w", destinationOrgPath, err)
 	}
 
 	for _, info := range contents {
-		if !info.IsDir() {
+		if !info.IsDir() || preserved.Has(info.Name()) {
 			continue
 		}
 
@@ -82,6 +84,21 @@ func (d configsByRepo) cleanDestinationSubdirs(destinationOrgPath string) error 
 		}
 	}
 
+	return nil
+}
+
+// preservedConflicts returns an error naming every preserved repository that
+// the mirror would also generate configuration for.
+func (d configsByRepo) preservedConflicts(preserved sets.Set[string]) error {
+	conflicts := sets.New[string]()
+	for repo := range d {
+		if preserved.Has(repo) {
+			conflicts.Insert(repo)
+		}
+	}
+	if conflicts.Len() > 0 {
+		return fmt.Errorf("repositories are both mirrored and preserved: %v", sets.List(conflicts))
+	}
 	return nil
 }
 
@@ -125,9 +142,13 @@ func main() {
 
 	dest := filepath.Join(o.ConfigDir, o.toOrg)
 	logger := logrus.WithField("destination", dest)
+	preserved := sets.New[string](o.WhitelistConfig.Preserve...)
+	if err := configsByRepo.preservedConflicts(preserved); err != nil {
+		logger.WithError(err).Fatal("invalid preserve configuration")
+	}
 	if o.clean {
-		logger.Info("Cleaning destination's sub directories")
-		if err := configsByRepo.cleanDestinationSubdirs(dest); err != nil {
+		logger.WithField("preserved", sets.List(preserved)).Info("Cleaning destination's sub directories")
+		if err := cleanDestinationSubdirs(dest, preserved); err != nil {
 			logger.WithError(err).Fatal("couldn't cleanup destination's subdirectories")
 		}
 	}

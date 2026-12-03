@@ -16,6 +16,10 @@ import (
 // WhitelistConfig holds a list of repositories mapped by organization
 type WhitelistConfig struct {
 	Whitelist map[string][]string `json:"whitelist,omitempty"`
+	// Preserve lists repositories in the private organization whose ci-operator
+	// configuration is maintained by hand rather than mirrored, so the config
+	// mirror must not delete them.
+	Preserve []string `json:"preserve,omitempty"`
 }
 
 func (w *WhitelistConfig) IsWhitelisted(info *Info) bool {

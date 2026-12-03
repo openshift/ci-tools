@@ -61,7 +61,7 @@ func TestMachinesPlugin_Record(t *testing.T) {
 						Namespace: MachineAPINamespace,
 						Labels:    map[string]string{MachineSetLabel: "tests-amd64-us-east-1a"},
 					},
-					Status: machinev1beta1.MachineStatus{Phase: stringPtr("Running")},
+					Status: machinev1beta1.MachineStatus{Phase: new("Running")},
 				},
 				&machinev1beta1.Machine{
 					ObjectMeta: metav1.ObjectMeta{
@@ -69,7 +69,7 @@ func TestMachinesPlugin_Record(t *testing.T) {
 						Namespace: MachineAPINamespace,
 						Labels:    map[string]string{MachineSetLabel: "tests-amd64-us-east-1a"},
 					},
-					Status: machinev1beta1.MachineStatus{Phase: stringPtr("Running")},
+					Status: machinev1beta1.MachineStatus{Phase: new("Running")},
 				},
 				&machinev1beta1.Machine{
 					ObjectMeta: metav1.ObjectMeta{
@@ -77,7 +77,7 @@ func TestMachinesPlugin_Record(t *testing.T) {
 						Namespace: MachineAPINamespace,
 						Labels:    map[string]string{MachineSetLabel: "tests-amd64-us-east-1a"},
 					},
-					Status: machinev1beta1.MachineStatus{Phase: stringPtr("Provisioning")},
+					Status: machinev1beta1.MachineStatus{Phase: new("Provisioning")},
 				},
 			},
 			event: &MachinesEvent{Workload: "tests"},

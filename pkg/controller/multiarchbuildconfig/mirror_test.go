@@ -68,7 +68,6 @@ func TestOCImageMirrorArgs(t *testing.T) {
 			},
 		},
 	} {
-		testCase := testCase
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			args := ocImageMirrorArgs(testCase.targetImageRef, testCase.externalRegistries)

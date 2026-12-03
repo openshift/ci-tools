@@ -402,7 +402,7 @@ func gatherAllOCPImageConfigs(ocpBuildDataDir string, majorMinor MajorMinor) (ma
 	return result, nil
 }
 
-func readYAML(path string, unmarshalTarget interface{}, majorMinor MajorMinor) error {
+func readYAML(path string, unmarshalTarget any, majorMinor MajorMinor) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("failed to read %s: %w", path, err)

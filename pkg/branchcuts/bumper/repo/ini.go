@@ -54,14 +54,14 @@ type iniReadCloser struct {
 func (b *iniReadCloser) readLineIntoBuf(buf []byte) (n int, err error) {
 	sublineLen := len(b.line) - b.lineIdx
 	if len(buf) >= sublineLen {
-		for i := 0; i < sublineLen; i++ {
+		for i := range sublineLen {
 			buf[i] = b.line[b.lineIdx+i]
 		}
 		b.nextLine = true
 		b.lineIdx = 0
 		return sublineLen, nil
 	}
-	for i := 0; i < len(buf); i++ {
+	for i := range buf {
 		buf[i] = b.line[b.lineIdx+i]
 	}
 	b.nextLine = false

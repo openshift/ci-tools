@@ -4,8 +4,6 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
-
-	"k8s.io/utils/ptr"
 )
 
 func TestApplyDefault(t *testing.T) {
@@ -14,11 +12,11 @@ func TestApplyDefault(t *testing.T) {
 	wantCI := ClusterInstall{
 		InstallBase: "/install/base",
 		Onboard: Onboard{
-			Hosted:                   ptr.To(false),
-			Unmanaged:                ptr.To(false),
-			OSD:                      ptr.To(true),
-			UseTokenFileInKubeconfig: ptr.To(true),
-			Multiarch:                ptr.To(false),
+			Hosted:                   new(false),
+			Unmanaged:                new(false),
+			OSD:                      new(true),
+			UseTokenFileInKubeconfig: new(true),
+			Multiarch:                new(false),
 		},
 	}
 	if diff := cmp.Diff(wantCI, ci); diff != "" {

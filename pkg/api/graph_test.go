@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/rand"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"testing"
@@ -340,12 +341,8 @@ func TestTopologicalSort(t *testing.T) {
 				for _, n := range nodes {
 					nodeNames = append(nodeNames, n.Step.Name())
 				}
-				sort.Slice(stepNames, func(i, j int) bool {
-					return stepNames[i] < stepNames[j]
-				})
-				sort.Slice(nodeNames, func(i, j int) bool {
-					return nodeNames[i] < nodeNames[j]
-				})
+				slices.Sort(stepNames)
+				slices.Sort(nodeNames)
 			}
 			sort.Slice(err, func(i, j int) bool {
 				return err[i].Error() < err[j].Error()
@@ -451,7 +448,7 @@ func TestCIOperatorStepGraphMergeFromKeepsAllData(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			for i := 0; i < 100; i++ {
+			for i := range 100 {
 				t.Run(strconv.Itoa(i), func(t *testing.T) {
 					existinGraphCopy := append(CIOperatorStepGraph{}, tc.existinGraph...)
 					step := CIOperatorStepDetails{}
@@ -473,7 +470,7 @@ func TestCIOperatorStepGraphMergeFromKeepsAllData(t *testing.T) {
 }
 
 func TestCIOperatorStepWithDependenciesSerializationRoundTrips(t *testing.T) {
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {
 			step := &CIOperatorStepDetailInfo{}
 			fuzz.New().Funcs(func(r *ctrlruntimeclient.Object, _ fuzz.Continue) {
@@ -497,8 +494,8 @@ func TestCIOperatorStepWithDependenciesSerializationRoundTrips(t *testing.T) {
 			}
 
 			// Have to serialize them yet again, because the field order is not deterministic
-			var o1 interface{}
-			var o2 interface{}
+			var o1 any
+			var o2 any
 			if err = json.Unmarshal(serializationSecondPass, &o1); err != nil {
 				t.Fatalf("failed to re-marshal first serialization: %v", err)
 			}

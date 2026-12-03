@@ -45,8 +45,8 @@ func (o *Operator) loadManifests(path string) error {
 			}
 
 			// The YAML file could hold multiple objects separated by `---`
-			dataList := strings.Split(string(d), "---")
-			for _, data := range dataList {
+			dataList := strings.SplitSeq(string(d), "---")
+			for data := range dataList {
 				requiredObj, _ := runtime.Decode(codecFactory.UniversalDecoder(corev1.SchemeGroupVersion), []byte(data))
 				list, ok := requiredObj.(*corev1.List)
 				if ok {

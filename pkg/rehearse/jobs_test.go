@@ -1522,7 +1522,7 @@ func (tc *tc) List(ctx context.Context, obj ctrlruntimeclient.ObjectList, opts .
 }
 
 func threetimesTryingPoller(ctx context.Context, _, _ time.Duration, immediate bool, cf wait.ConditionWithContextFunc) error {
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		success, err := cf(ctx)
 		if err != nil {
 			return err
@@ -1885,7 +1885,6 @@ func TestSubmitPresubmit(t *testing.T) {
 			},
 		},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			client := newTC()

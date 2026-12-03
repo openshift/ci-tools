@@ -28,7 +28,7 @@ func (f fieldPath) addKey(k string) fieldPath {
 	return fieldPath(fmt.Sprintf("%s[%s]", f, k))
 }
 
-func (f fieldPath) errorf(format string, args ...interface{}) error {
-	args = append([]interface{}{f}, args...)
+func (f fieldPath) errorf(format string, args ...any) error {
+	args = append([]any{f}, args...)
 	return fmt.Errorf("%s: "+format, args...)
 }

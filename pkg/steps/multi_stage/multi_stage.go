@@ -19,7 +19,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/util/retry"
-	"k8s.io/utils/ptr"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
@@ -674,7 +673,7 @@ func (s *multiStageTestStep) ensureScriptConfigMap(ctx context.Context, src, dst
 					Name:      dst.Name,
 					Namespace: dst.Namespace,
 				},
-				Immutable:  ptr.To(true),
+				Immutable:  new(true),
 				Data:       srcCM.Data,
 				BinaryData: srcCM.BinaryData,
 			}

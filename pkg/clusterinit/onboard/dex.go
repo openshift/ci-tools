@@ -32,7 +32,7 @@ type dexGenerator struct {
 // FIXME: this is a workaround; the real type from dex repository can't be imported because
 // it has been placed inside the main package and Golang doesn't allow to import it.
 // https://github.com/dexidp/dex/blob/447b68845a89f3e624eddbb4f4fd54358c8cc80d/cmd/dex/config.go#L24-L52
-type dexConfig map[string]interface{}
+type dexConfig map[string]any
 
 func (s *dexGenerator) Name() string {
 	return "dex-manifests"
@@ -50,7 +50,7 @@ func (s *dexGenerator) Patches() []cinitmanifest.Patch {
 	return s.clusterInstall.Onboard.Dex.Patches
 }
 
-func (s *dexGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
+func (s *dexGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
 	dexManifestsPath := path.Join(s.clusterInstall.Onboard.ReleaseRepo, dexManifests)
 	dexManifests, err := s.readDexManifests(dexManifestsPath)
 	if err != nil {
@@ -59,9 +59,9 @@ func (s *dexGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[str
 
 	manifestsSplit := strings.Split(dexManifests, "---")
 	deploy, deployIdx := appsv1.Deployment{}, -1
-	manifests := make([]interface{}, 0, len(manifestsSplit))
+	manifests := make([]any, 0, len(manifestsSplit))
 	for i := range manifestsSplit {
-		m := map[string]interface{}{}
+		m := map[string]any{}
 		if err := yaml.Unmarshal([]byte(manifestsSplit[i]), &m); err != nil {
 			return nil, fmt.Errorf("unmarshal: %w", err)
 		}
@@ -103,7 +103,7 @@ func (s *dexGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[str
 		return nil, err
 	}
 
-	pathToManifests := make(map[string][]interface{})
+	pathToManifests := make(map[string][]any)
 	manifests[deployIdx] = deploy
 	pathToManifests[dexManifestsPath] = manifests
 
@@ -117,7 +117,7 @@ func (s *dexGenerator) updateDexConfig(ctx context.Context, log *logrus.Entry, c
 	}
 
 	clusterNameUpper := strings.ToUpper(s.clusterInstall.ClusterName)
-	target := map[string]interface{}{
+	target := map[string]any{
 		"idEnv":        clusterNameUpper + "-ID",
 		"name":         s.clusterInstall.ClusterName,
 		"redirectURIs": []string{redirectURI},
@@ -126,15 +126,15 @@ func (s *dexGenerator) updateDexConfig(ctx context.Context, log *logrus.Entry, c
 	clients, ok := config["staticClients"]
 	if !ok {
 		log.Info("static client stanza not found, adding")
-		config["staticClients"] = []interface{}{target}
+		config["staticClients"] = []any{target}
 		return nil
 	}
-	clientsSlice, ok := clients.([]interface{})
+	clientsSlice, ok := clients.([]any)
 	if !ok {
 		return errors.New("cannot cast staticClients to a slice")
 	}
 	for i := range clientsSlice {
-		c, ok := clientsSlice[i].(map[string]interface{})
+		c, ok := clientsSlice[i].(map[string]any)
 		if !ok {
 			return errors.New("cannot cast a staticClient to a map")
 		}
@@ -157,12 +157,12 @@ func (s *dexGenerator) updateOIDCConnectorScopes(log *logrus.Entry, config dexCo
 		log.Info("connectors stanza not found, skipping scope update")
 		return nil
 	}
-	connectorsSlice, ok := connectors.([]interface{})
+	connectorsSlice, ok := connectors.([]any)
 	if !ok {
 		return errors.New("cannot cast connectors to a slice")
 	}
 	for i := range connectorsSlice {
-		connector, ok := connectorsSlice[i].(map[string]interface{})
+		connector, ok := connectorsSlice[i].(map[string]any)
 		if !ok {
 			continue
 		}
@@ -170,7 +170,7 @@ func (s *dexGenerator) updateOIDCConnectorScopes(log *logrus.Entry, config dexCo
 		if !ok || connectorID != "sso" {
 			continue
 		}
-		connectorConfig, ok := connector["config"].(map[string]interface{})
+		connectorConfig, ok := connector["config"].(map[string]any)
 		if !ok {
 			continue
 		}
@@ -178,7 +178,7 @@ func (s *dexGenerator) updateOIDCConnectorScopes(log *logrus.Entry, config dexCo
 		requiredScopes := []string{"openid", "profile", "email", "groups"}
 		scopes, ok := connectorConfig["scopes"]
 		if !ok {
-			scopesList := make([]interface{}, len(requiredScopes))
+			scopesList := make([]any, len(requiredScopes))
 			for i, s := range requiredScopes {
 				scopesList[i] = s
 			}
@@ -186,9 +186,9 @@ func (s *dexGenerator) updateOIDCConnectorScopes(log *logrus.Entry, config dexCo
 			log.Info("Added scopes to SSO OIDC connector")
 			return nil
 		}
-		scopesSlice, ok := scopes.([]interface{})
+		scopesSlice, ok := scopes.([]any)
 		if !ok {
-			scopesList := make([]interface{}, len(requiredScopes))
+			scopesList := make([]any, len(requiredScopes))
 			for i, s := range requiredScopes {
 				scopesList[i] = s
 			}

@@ -8,7 +8,6 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/diff"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/utils/ptr"
 
 	"github.com/openshift/ci-tools/pkg/api"
 	"github.com/openshift/ci-tools/pkg/config"
@@ -277,7 +276,7 @@ func TestCIOperatorConfigsCallback(t *testing.T) {
 				"kubernetes": []config.DataWithInfo{{
 					Configuration: api.ReleaseBuildConfiguration{
 						Metadata:              api.Metadata{Org: "openshift-priv", Repo: "kubernetes"},
-						CanonicalGoRepository: ptr.To("github.com/openshift/kubernetes"),
+						CanonicalGoRepository: new("github.com/openshift/kubernetes"),
 						Prowgen:               &api.ProwgenOverrides{Private: true},
 						Tests:                 []api.TestStepConfiguration{{As: "e2e"}},
 					},
@@ -334,7 +333,7 @@ func TestCIOperatorConfigsCallback(t *testing.T) {
 				"migtools-filebrowser": []config.DataWithInfo{{
 					Configuration: api.ReleaseBuildConfiguration{
 						Metadata:              api.Metadata{Org: "openshift-priv", Repo: "migtools-filebrowser"},
-						CanonicalGoRepository: ptr.To("github.com/migtools/filebrowser"),
+						CanonicalGoRepository: new("github.com/migtools/filebrowser"),
 						Prowgen:               &api.ProwgenOverrides{Private: true},
 						Tests:                 []api.TestStepConfiguration{{As: "e2e"}},
 					},
@@ -369,7 +368,7 @@ func TestCIOperatorConfigsCallback(t *testing.T) {
 				"migtools-filebrowser": []config.DataWithInfo{{
 					Configuration: api.ReleaseBuildConfiguration{
 						Metadata:              api.Metadata{Org: "some-org", Repo: "migtools-filebrowser"},
-						CanonicalGoRepository: ptr.To("github.com/migtools/filebrowser"),
+						CanonicalGoRepository: new("github.com/migtools/filebrowser"),
 						Tests:                 []api.TestStepConfiguration{{As: "e2e"}},
 					},
 					Info: config.Info{Metadata: api.Metadata{Org: "some-org", Repo: "migtools-filebrowser"}},

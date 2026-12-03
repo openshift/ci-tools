@@ -489,8 +489,8 @@ func (ve *verifiedEvent) ModifyQuery(q *prowconfig.TideQuery, repo string) {
 func isVersionedBranch(branch string) bool {
 	prefixes := []string{"release-", "openshift-"}
 	for _, prefix := range prefixes {
-		if strings.HasPrefix(branch, prefix) {
-			versionPart := strings.TrimPrefix(branch, prefix)
+		if after, ok := strings.CutPrefix(branch, prefix); ok {
+			versionPart := after
 			if api.IsValidOCPVersion(versionPart) {
 				return true
 			}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -328,13 +329,7 @@ func hasBlockingFailedTestCase(suite *junit.TestSuite) bool {
 		}
 	}
 
-	for _, child := range suite.Children {
-		if hasBlockingFailedTestCase(child) {
-			return true
-		}
-	}
-
-	return false
+	return slices.ContainsFunc(suite.Children, hasBlockingFailedTestCase)
 }
 
 func anyRealTestsRan(suite *junit.TestSuite) bool {
@@ -342,11 +337,5 @@ func anyRealTestsRan(suite *junit.TestSuite) bool {
 		return true
 	}
 
-	for _, child := range suite.Children {
-		if anyRealTestsRan(child) {
-			return true
-		}
-	}
-
-	return false
+	return slices.ContainsFunc(suite.Children, anyRealTestsRan)
 }

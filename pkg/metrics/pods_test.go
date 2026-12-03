@@ -56,8 +56,8 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 				&PodLifecycleMetricsEvent{
 					PodName:      "test-pod",
 					Namespace:    "test-ns",
-					CreationTime: ptrTime(now.Add(-1 * time.Second)),
-					StartTime:    ptrTime(now),
+					CreationTime: new(now.Add(-1 * time.Second)),
+					StartTime:    new(now),
 					CIWorkload:   "test-workload",
 					PodPhase:     corev1.PodRunning,
 					ConditionTransitionTimes: map[string]time.Time{
@@ -67,9 +67,9 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 						string(corev1.ContainersReady):           now.Add(3 * time.Second),
 						string(corev1.PodReady):                  now.Add(4 * time.Second),
 					},
-					SchedulingLatency:     ptrDuration(2 * time.Second),
-					InitializationLatency: ptrDuration(1 * time.Second),
-					ReadyLatency:          ptrDuration(5 * time.Second),
+					SchedulingLatency:     new(2 * time.Second),
+					InitializationLatency: new(1 * time.Second),
+					ReadyLatency:          new(5 * time.Second),
 				},
 			},
 		},
@@ -108,9 +108,9 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 				&PodLifecycleMetricsEvent{
 					PodName:        "completed-pod",
 					Namespace:      "test-ns",
-					CreationTime:   ptrTime(now.Add(-10 * time.Second)),
-					StartTime:      ptrTime(now.Add(-9 * time.Second)),
-					CompletionTime: ptrTime(now.Add(-2 * time.Second)),
+					CreationTime:   new(now.Add(-10 * time.Second)),
+					StartTime:      new(now.Add(-9 * time.Second)),
+					CompletionTime: new(now.Add(-2 * time.Second)),
 					CIWorkload:     "longtests",
 					PodPhase:       corev1.PodSucceeded,
 					ConditionTransitionTimes: map[string]time.Time{
@@ -119,10 +119,10 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 						string(corev1.ContainersReady): now.Add(-6 * time.Second),
 						string(corev1.PodReady):        now.Add(-5 * time.Second),
 					},
-					SchedulingLatency:     ptrDuration(2 * time.Second),
-					InitializationLatency: ptrDuration(1 * time.Second),
-					ReadyLatency:          ptrDuration(5 * time.Second),
-					CompletionLatency:     ptrDuration(8 * time.Second),
+					SchedulingLatency:     new(2 * time.Second),
+					InitializationLatency: new(1 * time.Second),
+					ReadyLatency:          new(5 * time.Second),
+					CompletionLatency:     new(8 * time.Second),
 				},
 			},
 		},
@@ -168,7 +168,7 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 				&machinev1beta1.MachineSet{
 					ObjectMeta: metav1.ObjectMeta{Name: "builds-amd64-us-east-1a"},
 					Spec: machinev1beta1.MachineSetSpec{
-						Replicas: int32Ptr(20),
+						Replicas: new(int32(20)),
 						Template: machinev1beta1.MachineTemplateSpec{
 							Spec: machinev1beta1.MachineSpec{
 								ObjectMeta: machinev1beta1.ObjectMeta{
@@ -182,7 +182,7 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 				&machinev1beta1.MachineSet{
 					ObjectMeta: metav1.ObjectMeta{Name: "builds-amd64-us-east-1b"},
 					Spec: machinev1beta1.MachineSetSpec{
-						Replicas: int32Ptr(20),
+						Replicas: new(int32(20)),
 						Template: machinev1beta1.MachineTemplateSpec{
 							Spec: machinev1beta1.MachineSpec{
 								ObjectMeta: machinev1beta1.ObjectMeta{
@@ -196,7 +196,7 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 				&machinev1beta1.MachineSet{
 					ObjectMeta: metav1.ObjectMeta{Name: "builds-arm64-us-east-1a"},
 					Spec: machinev1beta1.MachineSetSpec{
-						Replicas: int32Ptr(10),
+						Replicas: new(int32(10)),
 						Template: machinev1beta1.MachineTemplateSpec{
 							Spec: machinev1beta1.MachineSpec{
 								ObjectMeta: machinev1beta1.ObjectMeta{
@@ -213,7 +213,7 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 						Namespace: "openshift-machine-api",
 					},
 					Spec: machinev1beta1.MachineSetSpec{
-						Replicas: int32Ptr(40),
+						Replicas: new(int32(40)),
 						Template: machinev1beta1.MachineTemplateSpec{
 							Spec: machinev1beta1.MachineSpec{
 								ObjectMeta: machinev1beta1.ObjectMeta{
@@ -230,7 +230,7 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 						Namespace: MachineAPINamespace,
 						Labels:    map[string]string{MachineSetLabel: "tests-amd64-us-east-1a"},
 					},
-					Status: machinev1beta1.MachineStatus{Phase: stringPtr("Running")},
+					Status: machinev1beta1.MachineStatus{Phase: new("Running")},
 				},
 				&machinev1beta1.Machine{
 					ObjectMeta: metav1.ObjectMeta{
@@ -238,7 +238,7 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 						Namespace: MachineAPINamespace,
 						Labels:    map[string]string{MachineSetLabel: "tests-amd64-us-east-1a"},
 					},
-					Status: machinev1beta1.MachineStatus{Phase: stringPtr("Running")},
+					Status: machinev1beta1.MachineStatus{Phase: new("Running")},
 				},
 				&machinev1beta1.Machine{
 					ObjectMeta: metav1.ObjectMeta{
@@ -246,7 +246,7 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 						Namespace: MachineAPINamespace,
 						Labels:    map[string]string{MachineSetLabel: "tests-amd64-us-east-1a"},
 					},
-					Status: machinev1beta1.MachineStatus{Phase: stringPtr("Provisioning")},
+					Status: machinev1beta1.MachineStatus{Phase: new("Provisioning")},
 				},
 			},
 			event: &PodLifecycleMetricsEvent{PodName: "test-pod", Namespace: "test-ns"},
@@ -254,8 +254,8 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 				&PodLifecycleMetricsEvent{
 					PodName:                  "test-pod",
 					Namespace:                "test-ns",
-					CreationTime:             ptrTime(now),
-					StartTime:                ptrTime(now),
+					CreationTime:             new(now),
+					StartTime:                new(now),
 					CIWorkload:               "tests",
 					PodPhase:                 corev1.PodRunning,
 					ConditionTransitionTimes: map[string]time.Time{},
@@ -279,11 +279,6 @@ func TestPodLifecyclePlugin_Record(t *testing.T) {
 		})
 	}
 }
-
-func ptrTime(t time.Time) *time.Time             { return &t }
-func ptrDuration(d time.Duration) *time.Duration { return &d }
-func int32Ptr(i int32) *int32                    { return &i }
-func stringPtr(s string) *string                 { return &s }
 
 func TestGetPodCompletionTime(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
@@ -350,7 +345,7 @@ func TestGetPodCompletionTime(t *testing.T) {
 					},
 				},
 			},
-			expected: ptrTime(now.Add(-2 * time.Second)),
+			expected: new(now.Add(-2 * time.Second)),
 		},
 		{
 			name: "only failed init containers with non-zero exit code",
@@ -368,7 +363,7 @@ func TestGetPodCompletionTime(t *testing.T) {
 					},
 				},
 			},
-			expected: ptrTime(now.Add(-3 * time.Second)),
+			expected: new(now.Add(-3 * time.Second)),
 		},
 		{
 			name: "init containers with zero exit code - should be ignored",
@@ -413,7 +408,7 @@ func TestGetPodCompletionTime(t *testing.T) {
 					},
 				},
 			},
-			expected: ptrTime(now.Add(-1 * time.Second)),
+			expected: new(now.Add(-1 * time.Second)),
 		},
 		{
 			name: "mixed init containers - only failed ones count",
@@ -447,7 +442,7 @@ func TestGetPodCompletionTime(t *testing.T) {
 					},
 				},
 			},
-			expected: ptrTime(now.Add(-2 * time.Second)),
+			expected: new(now.Add(-2 * time.Second)),
 		},
 		{
 			name: "empty pod status",

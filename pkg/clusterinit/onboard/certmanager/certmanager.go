@@ -57,10 +57,10 @@ func (s *certManagerGenerator) Patches() []cinitmanifest.Patch {
 	return s.clusterInstall.Onboard.CertManagerOperator.Patches
 }
 
-func (s *certManagerGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
+func (s *certManagerGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
 	if !s.clusterInstall.IsOCP() {
 		log.Info("Not an OCP cluster, won't generate manifests")
-		return map[string][]interface{}{}, nil
+		return map[string][]any{}, nil
 	}
 
 	channel, version, err := s.getOperatorChannelAndVersion(ctx, log)
@@ -69,7 +69,7 @@ func (s *certManagerGenerator) Generate(ctx context.Context, log *logrus.Entry) 
 	}
 
 	basePath := onboard.CertManagerOperatorManifestsPath(s.clusterInstall.Onboard.ReleaseRepo, s.clusterInstall.ClusterName)
-	pathToManifests := make(map[string][]interface{})
+	pathToManifests := make(map[string][]any)
 	pathToManifests[path.Join(basePath, "operator.yaml")] = operatorManifests(channel, version)
 
 	return pathToManifests, nil
@@ -250,30 +250,30 @@ func queryRedHatCatalog(ctx context.Context, clientConnFactory GRPCClientConnFac
 	return
 }
 
-func operatorManifests(channel, csvName string) []interface{} {
-	return []interface{}{
-		map[string]interface{}{
+func operatorManifests(channel, csvName string) []any {
+	return []any{
+		map[string]any{
 			"apiVersion": "v1",
 			"kind":       "Namespace",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name": "cert-manager-operator",
 			},
 		},
-		map[string]interface{}{
+		map[string]any{
 			"apiVersion": "operators.coreos.com/v1",
 			"kind":       "OperatorGroup",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name":      "cert-manager-operator",
 				"namespace": "cert-manager-operator",
 			},
-			"spec": map[string]interface{}{
-				"targetNamespaces": []interface{}{
+			"spec": map[string]any{
+				"targetNamespaces": []any{
 					"cert-manager-operator",
 				},
 			},
 		},
-		map[string]interface{}{
-			"spec": map[string]interface{}{
+		map[string]any{
+			"spec": map[string]any{
 				"channel":             channel,
 				"installPlanApproval": "Automatic",
 				"name":                "openshift-cert-manager-operator",
@@ -283,24 +283,24 @@ func operatorManifests(channel, csvName string) []interface{} {
 			},
 			"apiVersion": "operators.coreos.com/v1alpha1",
 			"kind":       "Subscription",
-			"metadata": map[string]interface{}{
-				"labels": map[string]interface{}{
+			"metadata": map[string]any{
+				"labels": map[string]any{
 					"operators.coreos.com/openshift-cert-manager-operator.cert-manager-operator": "",
 				},
 				"name":      "openshift-cert-manager-operator",
 				"namespace": "cert-manager-operator",
 			},
 		},
-		map[string]interface{}{
+		map[string]any{
 			"apiVersion": "operator.openshift.io/v1alpha1",
 			"kind":       "CertManager",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name": "cluster",
 			},
-			"spec": map[string]interface{}{
-				"unsupportedConfigOverrides": map[string]interface{}{
-					"controller": map[string]interface{}{
-						"args": []interface{}{
+			"spec": map[string]any{
+				"unsupportedConfigOverrides": map[string]any{
+					"controller": map[string]any{
+						"args": []any{
 							"--dns01-recursive-nameservers=8.8.8.8:53",
 							"--dns01-recursive-nameservers-only",
 						},

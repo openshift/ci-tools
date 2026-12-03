@@ -1251,7 +1251,7 @@ func (o *options) Run() (errs []error) {
 		for _, step := range promotionSteps {
 			go runPromotionStep(ctx, step, detailsChan, errChan, o.metricsAgent)
 		}
-		for i := 0; i < lenOfPromotionSteps; i++ {
+		for range lenOfPromotionSteps {
 			select {
 			case details := <-detailsChan:
 				graph.MergeFrom(details)
@@ -1520,7 +1520,7 @@ func (o *options) initializeNamespace() error {
 
 	ssarStart := time.Now()
 	var selfSubjectAccessReviewSucceeded bool
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		sar := &authapi.SelfSubjectAccessReview{Spec: authapi.SelfSubjectAccessReviewSpec{ResourceAttributes: &authapi.ResourceAttributes{
 			Namespace: o.namespace,
 			Verb:      "create",
@@ -1636,7 +1636,7 @@ func (o *options) initializeNamespace() error {
 
 	pullStart := time.Now()
 	var imagePullSecretsMinted bool
-	for i := 0; i < 299; i++ {
+	for i := range 299 {
 		imagePullSecretsMinted = true
 		serviceAccounts := map[string]*coreapi.ServiceAccount{
 			"builder": {},

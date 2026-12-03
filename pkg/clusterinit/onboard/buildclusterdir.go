@@ -60,7 +60,7 @@ func (s *buildClusterDirStep) createSymlinks(clusterDir string) error {
 		linkName := filepath.Join(clusterDir, item)
 		_, err := os.Lstat(linkName)
 		if os.IsNotExist(err) {
-			s.log.WithFields(map[string]interface{}{"linkName": linkName, "target": target}).Info("Creating symlink")
+			s.log.WithFields(map[string]any{"linkName": linkName, "target": target}).Info("Creating symlink")
 			if err := os.Symlink(target, linkName); err != nil {
 				return fmt.Errorf("failed to symlink %s to %s", linkName, target)
 			}

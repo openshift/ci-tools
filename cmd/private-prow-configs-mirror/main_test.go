@@ -11,7 +11,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/utils/ptr"
 	prowapi "sigs.k8s.io/prow/pkg/apis/prowjobs/v1"
 	prowconfig "sigs.k8s.io/prow/pkg/config"
 	"sigs.k8s.io/prow/pkg/git/types"
@@ -29,10 +28,6 @@ var orgRepos = orgReposWithOfficialImages{
 	},
 }
 
-func pBool(b bool) *bool {
-	return &b
-}
-
 func TestInjectPrivateBranchProtection(t *testing.T) {
 	testCases := []struct {
 		id               string
@@ -45,14 +40,14 @@ func TestInjectPrivateBranchProtection(t *testing.T) {
 				Orgs: map[string]prowconfig.Org{
 					"openshift": {Repos: map[string]prowconfig.Repo{
 						"anotherRepo1": {Branches: map[string]prowconfig.Branch{
-							"branch1": {Policy: prowconfig.Policy{Protect: pBool(false)}}}}}},
+							"branch1": {Policy: prowconfig.Policy{Protect: new(false)}}}}}},
 				},
 			},
 			expected: prowconfig.BranchProtection{
 				Orgs: map[string]prowconfig.Org{
 					"openshift": {Repos: map[string]prowconfig.Repo{
 						"anotherRepo1": {Branches: map[string]prowconfig.Branch{
-							"branch1": {Policy: prowconfig.Policy{Protect: pBool(false)}}}}}},
+							"branch1": {Policy: prowconfig.Policy{Protect: new(false)}}}}}},
 				},
 			},
 		},
@@ -62,32 +57,32 @@ func TestInjectPrivateBranchProtection(t *testing.T) {
 				Orgs: map[string]prowconfig.Org{
 					"openshift": {Repos: map[string]prowconfig.Repo{
 						"testRepo1": {Branches: map[string]prowconfig.Branch{
-							"branch1": {Policy: prowconfig.Policy{Protect: pBool(false)}}}}}},
+							"branch1": {Policy: prowconfig.Policy{Protect: new(false)}}}}}},
 					"testshift": {Repos: map[string]prowconfig.Repo{
 						"testRepo3": {Branches: map[string]prowconfig.Branch{
-							"branch2": {Policy: prowconfig.Policy{Protect: pBool(true)}}}}}},
+							"branch2": {Policy: prowconfig.Policy{Protect: new(true)}}}}}},
 				},
 			},
 			expected: prowconfig.BranchProtection{
 				Orgs: map[string]prowconfig.Org{
 					"openshift": {Repos: map[string]prowconfig.Repo{
 						"testRepo1": {Branches: map[string]prowconfig.Branch{
-							"branch1": {Policy: prowconfig.Policy{Protect: pBool(false)}}}}}},
+							"branch1": {Policy: prowconfig.Policy{Protect: new(false)}}}}}},
 					"testshift": {Repos: map[string]prowconfig.Repo{
 						"testRepo3": {Branches: map[string]prowconfig.Branch{
-							"branch2": {Policy: prowconfig.Policy{Protect: pBool(true)}}}}}},
+							"branch2": {Policy: prowconfig.Policy{Protect: new(true)}}}}}},
 					"openshift-priv": {Repos: map[string]prowconfig.Repo{
 						"testRepo1": {
 							Branches: map[string]prowconfig.Branch{
 								"branch1": {
-									Policy: prowconfig.Policy{Protect: pBool(false)},
+									Policy: prowconfig.Policy{Protect: new(false)},
 								},
 							},
 						},
 						"testshift-testRepo3": {
 							Branches: map[string]prowconfig.Branch{
 								"branch2": {
-									Policy: prowconfig.Policy{Protect: pBool(true)},
+									Policy: prowconfig.Policy{Protect: new(true)},
 								},
 							},
 						},
@@ -102,7 +97,7 @@ func TestInjectPrivateBranchProtection(t *testing.T) {
 					"openshift": {Repos: map[string]prowconfig.Repo{}},
 					"openshift-priv": {Repos: map[string]prowconfig.Repo{
 						"deleted-from-github": {Branches: map[string]prowconfig.Branch{
-							"branch1": {Policy: prowconfig.Policy{Protect: pBool(true)}}}}},
+							"branch1": {Policy: prowconfig.Policy{Protect: new(true)}}}}},
 					},
 				},
 			},
@@ -136,14 +131,14 @@ func TestInjectPrivateTideOrgContextPolicy(t *testing.T) {
 				Orgs: map[string]prowconfig.TideOrgContextPolicy{
 					"openshift": {Repos: map[string]prowconfig.TideRepoContextPolicy{
 						"anotherRepo1": {TideContextPolicy: prowconfig.TideContextPolicy{
-							SkipUnknownContexts: pBool(true)}}}},
+							SkipUnknownContexts: new(true)}}}},
 				},
 			},
 			expected: prowconfig.TideContextPolicyOptions{
 				Orgs: map[string]prowconfig.TideOrgContextPolicy{
 					"openshift": {Repos: map[string]prowconfig.TideRepoContextPolicy{
 						"anotherRepo1": {TideContextPolicy: prowconfig.TideContextPolicy{
-							SkipUnknownContexts: pBool(true)}}}},
+							SkipUnknownContexts: new(true)}}}},
 				},
 			},
 		},
@@ -153,25 +148,25 @@ func TestInjectPrivateTideOrgContextPolicy(t *testing.T) {
 				Orgs: map[string]prowconfig.TideOrgContextPolicy{
 					"openshift": {Repos: map[string]prowconfig.TideRepoContextPolicy{
 						"testRepo1": {TideContextPolicy: prowconfig.TideContextPolicy{
-							SkipUnknownContexts: pBool(true)}}}},
+							SkipUnknownContexts: new(true)}}}},
 					"testshift": {Repos: map[string]prowconfig.TideRepoContextPolicy{
 						"testRepo3": {TideContextPolicy: prowconfig.TideContextPolicy{
-							SkipUnknownContexts: pBool(false)}}}},
+							SkipUnknownContexts: new(false)}}}},
 				},
 			},
 			expected: prowconfig.TideContextPolicyOptions{
 				Orgs: map[string]prowconfig.TideOrgContextPolicy{
 					"openshift": {Repos: map[string]prowconfig.TideRepoContextPolicy{
 						"testRepo1": {TideContextPolicy: prowconfig.TideContextPolicy{
-							SkipUnknownContexts: pBool(true)}}}},
+							SkipUnknownContexts: new(true)}}}},
 					"testshift": {Repos: map[string]prowconfig.TideRepoContextPolicy{
 						"testRepo3": {TideContextPolicy: prowconfig.TideContextPolicy{
-							SkipUnknownContexts: pBool(false)}}}},
+							SkipUnknownContexts: new(false)}}}},
 					"openshift-priv": {Repos: map[string]prowconfig.TideRepoContextPolicy{
 						"testRepo1": {TideContextPolicy: prowconfig.TideContextPolicy{
-							SkipUnknownContexts: pBool(true)}},
+							SkipUnknownContexts: new(true)}},
 						"testshift-testRepo3": {TideContextPolicy: prowconfig.TideContextPolicy{
-							SkipUnknownContexts: pBool(false)}},
+							SkipUnknownContexts: new(false)}},
 					}},
 				},
 			},
@@ -381,25 +376,25 @@ func TestInjectPrivatePlankDefaultDecorationConfigs(t *testing.T) {
 		{
 			id: "no changes expected",
 			defaultDecorationConfigs: map[string]*prowapi.DecorationConfig{
-				"openshift":              {GCSCredentialsSecret: ptr.To("gcs_secret"), SkipCloning: pBool(true)},
-				"openshift/anotherRepo1": {GCSCredentialsSecret: ptr.To("gcs_secret2"), SkipCloning: pBool(false)},
+				"openshift":              {GCSCredentialsSecret: new("gcs_secret"), SkipCloning: new(true)},
+				"openshift/anotherRepo1": {GCSCredentialsSecret: new("gcs_secret2"), SkipCloning: new(false)},
 			},
 			expected: map[string]*prowapi.DecorationConfig{
-				"openshift":              {GCSCredentialsSecret: ptr.To("gcs_secret"), SkipCloning: pBool(true)},
-				"openshift/anotherRepo1": {GCSCredentialsSecret: ptr.To("gcs_secret2"), SkipCloning: pBool(false)},
+				"openshift":              {GCSCredentialsSecret: new("gcs_secret"), SkipCloning: new(true)},
+				"openshift/anotherRepo1": {GCSCredentialsSecret: new("gcs_secret2"), SkipCloning: new(false)},
 			},
 		},
 		{
 			id: "changes expected",
 			defaultDecorationConfigs: map[string]*prowapi.DecorationConfig{
-				"openshift":                {GCSCredentialsSecret: ptr.To("gcs_secret"), SkipCloning: pBool(true)},
-				"openshift/testRepo1":      {GCSCredentialsSecret: ptr.To("gcs_secret2"), SkipCloning: pBool(false)},
-				"openshift-priv/testRepo3": {GCSCredentialsSecret: ptr.To("legacy"), SkipCloning: pBool(false)},
+				"openshift":                {GCSCredentialsSecret: new("gcs_secret"), SkipCloning: new(true)},
+				"openshift/testRepo1":      {GCSCredentialsSecret: new("gcs_secret2"), SkipCloning: new(false)},
+				"openshift-priv/testRepo3": {GCSCredentialsSecret: new("legacy"), SkipCloning: new(false)},
 			},
 			expected: map[string]*prowapi.DecorationConfig{
-				"openshift":                {GCSCredentialsSecret: ptr.To("gcs_secret"), SkipCloning: pBool(true)},
-				"openshift/testRepo1":      {GCSCredentialsSecret: ptr.To("gcs_secret2"), SkipCloning: pBool(false)},
-				"openshift-priv/testRepo1": {GCSCredentialsSecret: ptr.To("gcs_secret2"), SkipCloning: pBool(false)},
+				"openshift":                {GCSCredentialsSecret: new("gcs_secret"), SkipCloning: new(true)},
+				"openshift/testRepo1":      {GCSCredentialsSecret: new("gcs_secret2"), SkipCloning: new(false)},
+				"openshift-priv/testRepo1": {GCSCredentialsSecret: new("gcs_secret2"), SkipCloning: new(false)},
 			},
 		},
 	}
@@ -470,24 +465,24 @@ func TestInjectPrivateApprovePlugin(t *testing.T) {
 			id: "no changes expected",
 			approves: []plugins.Approve{
 				{
-					IgnoreReviewState: pBool(false),
+					IgnoreReviewState: new(false),
 					LgtmActsAsApprove: true,
 					Repos:             []string{"openshift/anotherRepo1", "testshift/anotherRepo2"},
 				},
 				{
-					IgnoreReviewState: pBool(false),
+					IgnoreReviewState: new(false),
 					LgtmActsAsApprove: true,
 					Repos:             []string{"openshift/anotherRepo3", "testshift/anotherRepo4"},
 				},
 			},
 			expected: []plugins.Approve{
 				{
-					IgnoreReviewState: pBool(false),
+					IgnoreReviewState: new(false),
 					LgtmActsAsApprove: true,
 					Repos:             []string{"openshift/anotherRepo1", "testshift/anotherRepo2"},
 				},
 				{
-					IgnoreReviewState: pBool(false),
+					IgnoreReviewState: new(false),
 					LgtmActsAsApprove: true,
 					Repos:             []string{"openshift/anotherRepo3", "testshift/anotherRepo4"},
 				},
@@ -497,24 +492,24 @@ func TestInjectPrivateApprovePlugin(t *testing.T) {
 			id: "changes expected",
 			approves: []plugins.Approve{
 				{
-					IgnoreReviewState: pBool(false),
+					IgnoreReviewState: new(false),
 					LgtmActsAsApprove: true,
 					Repos:             []string{"openshift/testRepo1", "testshift/anotherRepo2", "openshift-priv/testRepo3"},
 				},
 				{
-					IgnoreReviewState: pBool(false),
+					IgnoreReviewState: new(false),
 					LgtmActsAsApprove: true,
 					Repos:             []string{"openshift/anotherRepo3", "testshift/testRepo3", "openshift-priv/testRepo100"},
 				},
 			},
 			expected: []plugins.Approve{
 				{
-					IgnoreReviewState: pBool(false),
+					IgnoreReviewState: new(false),
 					LgtmActsAsApprove: true,
 					Repos:             []string{"openshift-priv/testRepo1", "openshift/testRepo1", "testshift/anotherRepo2"},
 				},
 				{
-					IgnoreReviewState: pBool(false),
+					IgnoreReviewState: new(false),
 					LgtmActsAsApprove: true,
 					Repos:             []string{"openshift-priv/testshift-testRepo3", "openshift/anotherRepo3", "testshift/testRepo3"},
 				},
@@ -694,17 +689,17 @@ func TestInjectPrivateBugzillaPlugin(t *testing.T) {
 			bugzilla: plugins.Bugzilla{
 				Orgs: map[string]plugins.BugzillaOrgOptions{
 					"openshift": {Repos: map[string]plugins.BugzillaRepoOptions{
-						"anotherRepo1": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: pBool(true)}}}}},
+						"anotherRepo1": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: new(true)}}}}},
 					"testshift": {Repos: map[string]plugins.BugzillaRepoOptions{
-						"anotherRepo2": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: pBool(true)}}}}},
+						"anotherRepo2": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: new(true)}}}}},
 				},
 			},
 			expected: plugins.Bugzilla{
 				Orgs: map[string]plugins.BugzillaOrgOptions{
 					"openshift": {Repos: map[string]plugins.BugzillaRepoOptions{
-						"anotherRepo1": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: pBool(true)}}}}},
+						"anotherRepo1": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: new(true)}}}}},
 					"testshift": {Repos: map[string]plugins.BugzillaRepoOptions{
-						"anotherRepo2": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: pBool(true)}}}}},
+						"anotherRepo2": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: new(true)}}}}},
 				},
 			},
 		},
@@ -714,15 +709,15 @@ func TestInjectPrivateBugzillaPlugin(t *testing.T) {
 			bugzilla: plugins.Bugzilla{
 				Orgs: map[string]plugins.BugzillaOrgOptions{
 					"openshift": {Repos: map[string]plugins.BugzillaRepoOptions{
-						"testRepo1": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: pBool(true)}}}}},
+						"testRepo1": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: new(true)}}}}},
 				},
 			},
 			expected: plugins.Bugzilla{
 				Orgs: map[string]plugins.BugzillaOrgOptions{
 					"openshift": {Repos: map[string]plugins.BugzillaRepoOptions{
-						"testRepo1": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: pBool(true)}}}}},
+						"testRepo1": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: new(true)}}}}},
 					"openshift-priv": {Repos: map[string]plugins.BugzillaRepoOptions{
-						"testRepo1": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: pBool(true)}}}},
+						"testRepo1": {Branches: map[string]plugins.BugzillaBranchOptions{"master": {ExcludeDefaults: new(true)}}}},
 					},
 				},
 			},

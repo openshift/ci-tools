@@ -7,8 +7,8 @@ import (
 )
 
 type Client interface {
-	Mutate(context.Context, interface{}, map[string]interface{}) error
-	Query(context.Context, interface{}, map[string]interface{}) error
+	Mutate(context.Context, any, map[string]any) error
+	Query(context.Context, any, map[string]any) error
 }
 
 type fakeClient struct {
@@ -27,7 +27,7 @@ func (fc *fakeClient) UID() int {
 	return fc.uidCounter
 }
 
-func (fc *fakeClient) Mutate(ctx context.Context, iface interface{}, variables map[string]interface{}) error {
+func (fc *fakeClient) Mutate(ctx context.Context, iface any, variables map[string]any) error {
 	if iface, ok := variables["input"]; ok {
 		switch v := iface.(type) {
 		case []AddImageInput:
@@ -71,7 +71,7 @@ func (fc *fakeClient) Mutate(ctx context.Context, iface interface{}, variables m
 						}
 					}
 					if branches, ok := patch["branches"]; ok {
-						if value, ok := branches.(map[string]interface{}); ok {
+						if value, ok := branches.(map[string]any); ok {
 							img.Branches = value
 						}
 					}
@@ -84,6 +84,6 @@ func (fc *fakeClient) Mutate(ctx context.Context, iface interface{}, variables m
 	return nil
 }
 
-func (fc *fakeClient) Query(ctx context.Context, iface interface{}, variables map[string]interface{}) error {
+func (fc *fakeClient) Query(ctx context.Context, iface any, variables map[string]any) error {
 	return nil
 }

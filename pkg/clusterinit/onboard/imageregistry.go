@@ -17,15 +17,15 @@ const (
 	registryS3RegionEndpoint = "https://2209d6dda25891dee55b086a469130de.r2.cloudflarestorage.com"
 )
 
-func registryS3StorageSpec(clusterName string) map[string]interface{} {
-	return map[string]interface{}{
+func registryS3StorageSpec(clusterName string) map[string]any {
+	return map[string]any{
 		"managementState": "Managed",
-		"s3": map[string]interface{}{
+		"s3": map[string]any{
 			"bucket":         fmt.Sprintf("%s-image-registry", clusterName),
 			"encrypt":        true,
 			"region":         registryS3Region,
 			"regionEndpoint": registryS3RegionEndpoint,
-			"trustedCA": map[string]interface{}{
+			"trustedCA": map[string]any{
 				"name": "",
 			},
 			"virtualHostedStyle": false,
@@ -53,8 +53,8 @@ func (s *imageRegistryGenerator) Patches() []cinitmanifest.Patch {
 	return s.clusterInstall.Onboard.ImageRegistry.Patches
 }
 
-func (s *imageRegistryGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
-	pathToManifests := make(map[string][]interface{})
+func (s *imageRegistryGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
+	pathToManifests := make(map[string][]any)
 	basePath := ImageRegistryManifestsPath(s.clusterInstall.Onboard.ReleaseRepo, s.clusterInstall.ClusterName)
 
 	pathToManifests[path.Join(basePath, "config-cluster.yaml")] = s.configClusterManifests()
@@ -63,10 +63,10 @@ func (s *imageRegistryGenerator) Generate(ctx context.Context, log *logrus.Entry
 	return pathToManifests, nil
 }
 
-func (s *imageRegistryGenerator) imagePrunerManifests() []interface{} {
-	return []interface{}{
-		map[string]interface{}{
-			"spec": map[string]interface{}{
+func (s *imageRegistryGenerator) imagePrunerManifests() []any {
+	return []any{
+		map[string]any{
+			"spec": map[string]any{
 				"successfulJobsHistoryLimit": 3,
 				"suspend":                    false,
 				"failedJobsHistoryLimit":     3,
@@ -75,23 +75,23 @@ func (s *imageRegistryGenerator) imagePrunerManifests() []interface{} {
 			},
 			"apiVersion": "imageregistry.operator.openshift.io/v1",
 			"kind":       "ImagePruner",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name": "cluster",
 			},
 		},
 	}
 }
 
-func (s *imageRegistryGenerator) configClusterManifests() []interface{} {
+func (s *imageRegistryGenerator) configClusterManifests() []any {
 	if *s.clusterInstall.Onboard.OSD {
 		clusterName := s.clusterInstall.ClusterName
-		return []interface{}{
-			map[string]interface{}{
-				"spec": map[string]interface{}{
+		return []any{
+			map[string]any{
+				"spec": map[string]any{
 					"managementState": "Managed",
 					"replicas":        2,
-					"routes": []interface{}{
-						map[string]interface{}{
+					"routes": []any{
+						map[string]any{
 							"secretName": "public-route-tls",
 							"hostname":   fmt.Sprintf("registry.%s.ci.openshift.org", clusterName),
 							"name":       fmt.Sprintf("registry-%s-ci-openshift-org", clusterName),
@@ -100,45 +100,45 @@ func (s *imageRegistryGenerator) configClusterManifests() []interface{} {
 				},
 				"apiVersion": "imageregistry.operator.openshift.io/v1",
 				"kind":       "Config",
-				"metadata": map[string]interface{}{
+				"metadata": map[string]any{
 					"name": "cluster",
 				},
 			},
 		}
 	}
-	return []interface{}{
-		map[string]interface{}{
+	return []any{
+		map[string]any{
 			"apiVersion": "imageregistry.operator.openshift.io/v1",
 			"kind":       "Config",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name": "cluster",
 			},
-			"spec": map[string]interface{}{
-				"routes": []interface{}{
-					map[string]interface{}{
+			"spec": map[string]any{
+				"routes": []any{
+					map[string]any{
 						"hostname":   fmt.Sprintf("registry.%s.ci.openshift.org", s.clusterInstall.ClusterName),
 						"name":       "public-routes",
 						"secretName": "public-route-tls",
 					},
 				},
-				"tolerations": []interface{}{
-					map[string]interface{}{
+				"tolerations": []any{
+					map[string]any{
 						"effect":   "NoSchedule",
 						"key":      "node-role.kubernetes.io/infra",
 						"operator": "Exists",
 					},
 				},
-				"affinity": map[string]interface{}{
-					"podAntiAffinity": map[string]interface{}{
-						"preferredDuringSchedulingIgnoredDuringExecution": []interface{}{
-							map[string]interface{}{
-								"podAffinityTerm": map[string]interface{}{
-									"labelSelector": map[string]interface{}{
-										"matchExpressions": []interface{}{
-											map[string]interface{}{
+				"affinity": map[string]any{
+					"podAntiAffinity": map[string]any{
+						"preferredDuringSchedulingIgnoredDuringExecution": []any{
+							map[string]any{
+								"podAffinityTerm": map[string]any{
+									"labelSelector": map[string]any{
+										"matchExpressions": []any{
+											map[string]any{
 												"key":      "docker-registry",
 												"operator": "In",
-												"values": []interface{}{
+												"values": []any{
 													"default",
 												},
 											},
@@ -154,7 +154,7 @@ func (s *imageRegistryGenerator) configClusterManifests() []interface{} {
 				"logLevel":         "Normal",
 				"operatorLogLevel": "Normal",
 				"managementState":  "Managed",
-				"nodeSelector": map[string]interface{}{
+				"nodeSelector": map[string]any{
 					"node-role.kubernetes.io/infra": "",
 				},
 				"replicas": 5,

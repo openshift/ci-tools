@@ -29,7 +29,7 @@ func ToCoreOSStreamArch(arch string) string {
 type ManifestGenerator interface {
 	Name() string
 	Skip() SkipStep
-	Generate(context.Context, *logrus.Entry) (map[string][]interface{}, error)
+	Generate(context.Context, *logrus.Entry) (map[string][]any, error)
 	ExcludedManifests() ExcludeManifest
 	Patches() []cinitmanifest.Patch
 }

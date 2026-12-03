@@ -273,16 +273,16 @@ const errorTemplateConstructor = `
 </div>`
 
 func renderTree(node *dependenceNode, height int) string {
-	var resultList string
-	resultList += `<li class="list-group-item">`
-	for i := 0; i < height; i++ {
-		resultList += `<span class="indent"></span>`
+	var resultList strings.Builder
+	resultList.WriteString(`<li class="list-group-item">`)
+	for range height {
+		resultList.WriteString(`<span class="indent"></span>`)
 	}
-	resultList += fmt.Sprintf(`<span> %d (%s)</span></li>`, node.BugID, node.TargetRelease)
+	resultList.WriteString(fmt.Sprintf(`<span> %d (%s)</span></li>`, node.BugID, node.TargetRelease))
 	for _, childNode := range node.Children {
-		resultList += renderTree(childNode, height+1)
+		resultList.WriteString(renderTree(childNode, height+1))
 	}
-	return resultList
+	return resultList.String()
 }
 
 var (
@@ -336,7 +336,7 @@ type dependenceNode struct {
 }
 
 // Writes an HTML page, prepends header in htmlPageStart and appends header from htmlPageEnd around tConstructor.
-func writePage(w http.ResponseWriter, title string, body *template.Template, data interface{}) error {
+func writePage(w http.ResponseWriter, title string, body *template.Template, data any) error {
 	_, err := fmt.Fprintf(w, htmlPageStart, title)
 	if err != nil {
 		return err
@@ -544,7 +544,6 @@ func getClonesTemplateData(bugID int, client bugzilla.Client, allTargetVersions 
 	})
 	clonedReleases := sets.New[string]()
 	for _, clone := range clones {
-		clone := clone
 		if isTargetReleaseSet(clone) {
 			majorMinorRelease, err := getMajorMinorRelease(clone.TargetRelease[0])
 			if err != nil {

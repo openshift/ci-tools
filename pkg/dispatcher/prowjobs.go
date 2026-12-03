@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"maps"
 	"sync"
 
 	"github.com/sirupsen/logrus"
@@ -42,9 +43,7 @@ func (pjs *Prowjobs) Regenerate(prowjobs map[string]ProwJobData) {
 	pjs.mu.Lock()
 	defer pjs.mu.Unlock()
 	pjs.data = make(map[string]ProwJobData, len(prowjobs))
-	for key, value := range prowjobs {
-		pjs.data[key] = value
-	}
+	maps.Copy(pjs.data, prowjobs)
 }
 
 func (pjs *Prowjobs) GetDataCopy() map[string]ProwJobData {
@@ -52,9 +51,7 @@ func (pjs *Prowjobs) GetDataCopy() map[string]ProwJobData {
 	defer pjs.mu.Unlock()
 
 	copy := make(map[string]ProwJobData, len(pjs.data))
-	for key, value := range pjs.data {
-		copy[key] = value
-	}
+	maps.Copy(copy, pjs.data)
 	return copy
 }
 

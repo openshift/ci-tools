@@ -63,7 +63,7 @@ func TestSlackDigestShowsFiveMostRecentIssues(t *testing.T) {
 		now = now.Add(time.Minute)
 		return now
 	}
-	for i := 0; i < 7; i++ {
+	for i := range 7 {
 		store.upsert(branchIssue{
 			key:       branchIssueKey{org: "org", repo: "repo", source: "main", target: "release-5." + string(rune('0'+i))},
 			reason:    "non_fast_forward",
@@ -96,7 +96,7 @@ func TestSlackDigestShowsFiveMostRecentIssues(t *testing.T) {
 func TestSlackDigestLinksToManualRecovery(t *testing.T) {
 	for _, issueCount := range []int{1, maxSlackIssues + 1} {
 		store := newBranchIssueStore()
-		for i := 0; i < issueCount; i++ {
+		for i := range issueCount {
 			store.upsert(branchIssue{key: branchIssueKey{org: "org", repo: "repo", source: "main", target: "release-5." + string(rune('0'+i))}, reason: "non_fast_forward"})
 		}
 		publisher := newSlackDigestPublisher(&recordingSlackClient{}, "CHAN", store)

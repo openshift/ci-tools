@@ -18,7 +18,6 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/utils/ptr"
 	fakectrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	prowapi "sigs.k8s.io/prow/pkg/apis/prowjobs/v1"
 	"sigs.k8s.io/prow/pkg/pod-utils/downwardapi"
@@ -2267,7 +2266,7 @@ func TestReadDockerfileForImage(t *testing.T) {
 			image: api.ProjectDirectoryImageBuildStepConfiguration{
 				To: "test-image",
 				ProjectDirectoryImageBuildInputs: api.ProjectDirectoryImageBuildInputs{
-					DockerfileLiteral: ptr.To("FROM registry.ci.openshift.org/ocp/4.19:literal"),
+					DockerfileLiteral: new("FROM registry.ci.openshift.org/ocp/4.19:literal"),
 				},
 			},
 			readFile: func(path string) ([]byte, error) {

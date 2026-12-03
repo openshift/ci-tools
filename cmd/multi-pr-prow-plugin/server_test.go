@@ -14,7 +14,6 @@ import (
 	"github.com/sirupsen/logrus"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakectrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	prowv1 "sigs.k8s.io/prow/pkg/apis/prowjobs/v1"
@@ -980,7 +979,7 @@ func TestGenerateProwJob(t *testing.T) {
 		},
 		{
 			name:       "sharded test looks up first shard in dispatcher",
-			shardCount: ptr.To(3),
+			shardCount: new(3),
 			jobRun: jobRun{
 				JobMetadata: api.MetadataWithTest{
 					Metadata: api.Metadata{
@@ -1167,8 +1166,8 @@ func defaultProwJobFields(prowJob *prowv1.ProwJob) {
 func TestCreateRefsForPullRequests(t *testing.T) {
 	ciOpConfigResolver := &fakeCIOpConfigResolver{
 		configs: map[api.Metadata]*api.ReleaseBuildConfiguration{
-			{Org: "openshift", Repo: "ci-tools", Branch: "main"}:    {CanonicalGoRepository: ptr.To("ci-tools-main-path-alias")},
-			{Org: "openshift", Repo: "ci-tools", Branch: "dev"}:     {CanonicalGoRepository: ptr.To("ci-tools-dev-path-alias")},
+			{Org: "openshift", Repo: "ci-tools", Branch: "main"}:    {CanonicalGoRepository: new("ci-tools-main-path-alias")},
+			{Org: "openshift", Repo: "ci-tools", Branch: "dev"}:     {CanonicalGoRepository: new("ci-tools-dev-path-alias")},
 			{Org: "openshift", Repo: "apiserver", Branch: "master"}: {},
 		},
 	}

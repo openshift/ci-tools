@@ -35,7 +35,7 @@ func ExtractRegistryReferences(dockerfile []byte, from api.PipelineImageStreamTa
 	seen := sets.Set[string]{}
 	var lastFromLineRegistryRef string
 
-	for _, line := range bytes.Split(dockerfile, []byte("\n")) {
+	for line := range bytes.SplitSeq(dockerfile, []byte("\n")) {
 		upper := bytes.ToUpper(line)
 		if !bytes.Contains(upper, []byte("FROM")) && !bytes.Contains(upper, []byte("COPY")) && !bytes.Contains(upper, []byte("RUN")) {
 			continue

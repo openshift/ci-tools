@@ -32,9 +32,9 @@ func (s *multiarchBuilderControllerGenerator) Patches() []cinitmanifest.Patch {
 	return s.clusterInstall.Onboard.MultiarchBuilderController.Patches
 }
 
-func (s *multiarchBuilderControllerGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
+func (s *multiarchBuilderControllerGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
 	manifestsPath := MultiarchBuilderControllerManifestsPath(s.clusterInstall.Onboard.ReleaseRepo, s.clusterInstall.ClusterName)
-	pathToManifests := make(map[string][]interface{})
+	pathToManifests := make(map[string][]any)
 
 	manifests := s.rbacManifests()
 	pathToManifests[path.Join(manifestsPath, "000_mabc-updater_rbac.yaml")] = manifests
@@ -45,53 +45,53 @@ func (s *multiarchBuilderControllerGenerator) Generate(ctx context.Context, log 
 	return pathToManifests, nil
 }
 
-func (s *multiarchBuilderControllerGenerator) deploymentManifests(clusterName string) []interface{} {
+func (s *multiarchBuilderControllerGenerator) deploymentManifests(clusterName string) []any {
 	secretName := fmt.Sprintf("multi-arch-builder-controller-%s-registry-credentials", clusterName)
-	return []interface{}{
-		map[string]interface{}{
+	return []any{
+		map[string]any{
 			"apiVersion": "apps/v1",
 			"kind":       "Deployment",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name":      "multi-arch-builder-controller",
 				"namespace": "ci",
 			},
-			"spec": map[string]interface{}{
-				"template": map[string]interface{}{
-					"metadata": map[string]interface{}{
-						"labels": map[string]interface{}{
+			"spec": map[string]any{
+				"template": map[string]any{
+					"metadata": map[string]any{
+						"labels": map[string]any{
 							"app": "multi-arch-builder-controller",
 						},
 					},
-					"spec": map[string]interface{}{
+					"spec": map[string]any{
 						"serviceAccountName": "multi-arch-builder-controller",
-						"volumes": []interface{}{
-							map[string]interface{}{
+						"volumes": []any{
+							map[string]any{
 								"name": "docker-config",
-								"secret": map[string]interface{}{
+								"secret": map[string]any{
 									"secretName": secretName,
 								},
 							},
 						},
-						"containers": []interface{}{
-							map[string]interface{}{
-								"args": []interface{}{
+						"containers": []any{
+							map[string]any{
+								"args": []any{
 									"--dry-run=false",
 								},
 								"image":           "quay-proxy.ci.openshift.org/openshift/ci:ci_multi-arch-builder-controller_latest",
 								"imagePullPolicy": "Always",
 								"name":            "multi-arch-builder-controller",
-								"resources": map[string]interface{}{
-									"limits": map[string]interface{}{
+								"resources": map[string]any{
+									"limits": map[string]any{
 										"cpu":    "100m",
 										"memory": "128Mi",
 									},
-									"requests": map[string]interface{}{
+									"requests": map[string]any{
 										"cpu":    "100m",
 										"memory": "128Mi",
 									},
 								},
-								"volumeMounts": []interface{}{
-									map[string]interface{}{
+								"volumeMounts": []any{
+									map[string]any{
 										"mountPath": "/.docker/config.json",
 										"name":      "docker-config",
 										"readOnly":  true,
@@ -100,14 +100,14 @@ func (s *multiarchBuilderControllerGenerator) deploymentManifests(clusterName st
 								},
 							},
 						},
-						"nodeSelector": map[string]interface{}{
+						"nodeSelector": map[string]any{
 							"kubernetes.io/arch": "amd64",
 						},
 					},
 				},
 				"replicas": 1,
-				"selector": map[string]interface{}{
-					"matchLabels": map[string]interface{}{
+				"selector": map[string]any{
+					"matchLabels": map[string]any{
 						"app": "multi-arch-builder-controller",
 					},
 				},
@@ -116,21 +116,21 @@ func (s *multiarchBuilderControllerGenerator) deploymentManifests(clusterName st
 	}
 }
 
-func (s *multiarchBuilderControllerGenerator) rbacManifests() []interface{} {
-	return []interface{}{
-		map[string]interface{}{
-			"metadata": map[string]interface{}{
+func (s *multiarchBuilderControllerGenerator) rbacManifests() []any {
+	return []any{
+		map[string]any{
+			"metadata": map[string]any{
 				"name": "mabc-updater",
 			},
-			"rules": []interface{}{
-				map[string]interface{}{
-					"apiGroups": []interface{}{
+			"rules": []any{
+				map[string]any{
+					"apiGroups": []any{
 						"ci.openshift.io",
 					},
-					"resources": []interface{}{
+					"resources": []any{
 						"multiarchbuildconfigs",
 					},
-					"verbs": []interface{}{
+					"verbs": []any{
 						"*",
 					},
 				},
@@ -138,22 +138,22 @@ func (s *multiarchBuilderControllerGenerator) rbacManifests() []interface{} {
 			"apiVersion": "rbac.authorization.k8s.io/v1",
 			"kind":       "ClusterRole",
 		},
-		map[string]interface{}{
+		map[string]any{
 			"apiVersion": "v1",
 			"kind":       "ServiceAccount",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name":      "mabc-updater",
 				"namespace": "ci",
 			},
 		},
-		map[string]interface{}{
-			"roleRef": map[string]interface{}{
+		map[string]any{
+			"roleRef": map[string]any{
 				"apiGroup": "rbac.authorization.k8s.io",
 				"kind":     "ClusterRole",
 				"name":     "mabc-updater",
 			},
-			"subjects": []interface{}{
-				map[string]interface{}{
+			"subjects": []any{
+				map[string]any{
 					"kind":      "ServiceAccount",
 					"name":      "mabc-updater",
 					"namespace": "ci",
@@ -161,7 +161,7 @@ func (s *multiarchBuilderControllerGenerator) rbacManifests() []interface{} {
 			},
 			"apiVersion": "rbac.authorization.k8s.io/v1",
 			"kind":       "ClusterRoleBinding",
-			"metadata": map[string]interface{}{
+			"metadata": map[string]any{
 				"name":      "self-provisioner-mabc-updater",
 				"namespace": "ci",
 			},

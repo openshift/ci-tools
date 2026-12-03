@@ -18,9 +18,9 @@ const (
 )
 
 type Patch struct {
-	Type    PatchType   `json:"type,omitempty"`
-	Matches []Match     `json:"matches,omitempty"`
-	Inline  interface{} `json:"inline,omitempty"`
+	Type    PatchType `json:"type,omitempty"`
+	Matches []Match   `json:"matches,omitempty"`
+	Inline  any       `json:"inline,omitempty"`
 }
 
 type Match struct {
@@ -30,7 +30,7 @@ type Match struct {
 	Labels    map[string]string `json:"labels,omitempty"`
 }
 
-func shouldApplyPatch(manifest map[string]interface{}, patch Patch) (bool, error) {
+func shouldApplyPatch(manifest map[string]any, patch Patch) (bool, error) {
 	if len(patch.Matches) == 0 {
 		return true, nil
 	}
@@ -100,7 +100,7 @@ func applyPatch(manifest []byte, patch Patch) ([]byte, error) {
 	return nil, fmt.Errorf("unsupported patch type %s", patch.Type)
 }
 
-func ApplyPatches(manifestMap map[string]interface{}, manifestBytes []byte, patches []Patch) ([]byte, error) {
+func ApplyPatches(manifestMap map[string]any, manifestBytes []byte, patches []Patch) ([]byte, error) {
 	for _, patch := range patches {
 		apply, err := shouldApplyPatch(manifestMap, patch)
 		if err != nil {

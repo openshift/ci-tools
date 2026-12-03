@@ -154,7 +154,7 @@ func (s *promotionStep) ensureNamespaces(ctx context.Context, namespaces sets.Se
 	for namespace := range namespaces {
 		var success bool
 		var errs []error
-		for i := 0; i < 3; i++ {
+		for range 3 {
 			if _, err := client.Namespaces().Create(ctx, &coreapi.Namespace{ObjectMeta: meta.ObjectMeta{Name: namespace}}, meta.CreateOptions{}); err == nil || apierrors.IsAlreadyExists(err) {
 				success = true
 				break
@@ -320,12 +320,12 @@ EOF`, s.ocTagCommand(loglevel, "--reference", "$tag"), strings.Join(tagSpecs, "\
 // Handles "ocp/4.13:cli" and legacy "namespace/stream-quay:tag" (ci templates).
 // Example: "ocp/4.13:cli" → "quay-proxy.ci.openshift.org/openshift/ci:ocp_4.13_cli".
 func quayProxyTagFromISKey(isTagKey string) (string, bool) {
-	slashIdx := strings.Index(isTagKey, "/")
-	if slashIdx == -1 {
+	before, after, ok := strings.Cut(isTagKey, "/")
+	if !ok {
 		return "", false
 	}
-	namespace := isTagKey[:slashIdx]
-	rest := isTagKey[slashIdx+1:]
+	namespace := before
+	rest := after
 	lastColon := strings.LastIndex(rest, ":")
 	if lastColon == -1 {
 		return "", false
@@ -337,8 +337,8 @@ func quayProxyTagFromISKey(isTagKey string) (string, bool) {
 	}
 	const quayStreamSuffix = "-quay"
 	var streamName string
-	if strings.HasSuffix(streamPart, quayStreamSuffix) {
-		streamName = strings.TrimSuffix(streamPart, quayStreamSuffix)
+	if before, ok := strings.CutSuffix(streamPart, quayStreamSuffix); ok {
+		streamName = before
 	} else if api.RefersToQuayReferenceImage(namespace, api.WithOKD) {
 		streamName = streamPart
 	} else {

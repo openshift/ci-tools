@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -642,12 +643,7 @@ func isInfraReason(reason buildapi.StatusReason) bool {
 		buildapi.StatusReasonPullBuilderImageFailed,
 		buildapi.StatusReasonPushImageToRegistryFailed,
 	}
-	for _, option := range infraReasons {
-		if reason == option {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(infraReasons, reason)
 }
 
 func hintsAtInfraReason(logSnippet string) bool {

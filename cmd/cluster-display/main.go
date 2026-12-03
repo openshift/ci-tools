@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"html/template"
+	"maps"
 	"net/http"
 	"os"
 	"sort"
@@ -302,9 +303,7 @@ func getRouter(ctx context.Context, hiveClient ctrlruntimeclient.Client, clients
 	})
 
 	allClients := map[string]ctrlruntimeclient.Client{string(api.HiveCluster): hiveClient}
-	for cluster, client := range clients {
-		allClients[cluster] = client
-	}
+	maps.Copy(allClients, clients)
 	writeRespond := func(crd string, w http.ResponseWriter, r *http.Request) {
 		var page *Page
 		var err error
@@ -481,7 +480,6 @@ func main() {
 
 	clients := map[string]ctrlruntimeclient.Client{}
 	for cluster, kubeconfig := range kubeConfigs {
-		cluster, kubeconfig := cluster, kubeconfig
 		if cluster == string(api.HiveCluster) {
 			continue
 		}

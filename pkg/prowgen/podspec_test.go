@@ -29,7 +29,6 @@ func TestNewCiOperatorPodSpecGenerator(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g := NewCiOperatorPodSpecGenerator()
@@ -61,7 +60,6 @@ func TestGitHubToken(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g := NewCiOperatorPodSpecGenerator()
@@ -96,7 +94,6 @@ func TestReleaseRpms(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			podspec, err := tc.generator.Build()
@@ -126,7 +123,6 @@ func TestReleaseLatest(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			podspec, err := tc.generator.Build()
@@ -156,7 +152,6 @@ func TestReleaseInitial(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			podspec, err := tc.generator.Build()
@@ -186,7 +181,6 @@ func TestTargets(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			podspec, err := NewCiOperatorPodSpecGenerator().Add(Targets(tc.targets...)).Build()
@@ -240,7 +234,6 @@ func TestCustomHashInput(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g := NewCiOperatorPodSpecGenerator()
@@ -266,7 +259,6 @@ func TestCIPullSecret(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g := NewCiOperatorPodSpecGenerator()
@@ -290,7 +282,6 @@ func TestClaims(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g := NewCiOperatorPodSpecGenerator()
@@ -314,7 +305,6 @@ func TestLeaseClient(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g := NewCiOperatorPodSpecGenerator()
@@ -359,7 +349,6 @@ func TestSecrets(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g := NewCiOperatorPodSpecGenerator()
@@ -400,7 +389,6 @@ func TestGSMSecrets(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g := NewCiOperatorPodSpecGenerator()
@@ -424,7 +412,6 @@ func TestPromotion(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			podspec, err := NewCiOperatorPodSpecGenerator().Add(Promotion()).Build()
@@ -512,7 +499,6 @@ func TestInjectTestFrom(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			podspec, err := NewCiOperatorPodSpecGenerator().Add(InjectTestFrom(tc.source)).Build()

@@ -3,6 +3,7 @@ package utils
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand"
 
@@ -24,9 +25,7 @@ func ClusterPoolFromClaim(ctx context.Context, claim *api.ClusterClaim, hiveClie
 		"cloud":        string(claim.Cloud),
 		"owner":        claim.Owner,
 	}
-	for k, v := range claim.Labels {
-		listOption[k] = v
-	}
+	maps.Copy(listOption, claim.Labels)
 	if err := hiveClient.List(ctx, clusterPools, listOption); err != nil {
 		return nil, fmt.Errorf("failed to list cluster pools with list option %v: %w", listOption, err)
 	}
@@ -37,9 +36,7 @@ func ClusterPoolFromClaim(ctx context.Context, claim *api.ClusterClaim, hiveClie
 	// When architecture is multi and no pool matches, fall back to amd64 so jobs can run where only amd64 pools exist.
 	if len(pools) == 0 && claim.Architecture == api.ReleaseArchitectureMULTI {
 		fallbackOption := make(ctrlruntimeclient.MatchingLabels, len(listOption)+1)
-		for k, v := range listOption {
-			fallbackOption[k] = v
-		}
+		maps.Copy(fallbackOption, listOption)
 		fallbackOption["architecture"] = string(api.ReleaseArchitectureAMD64)
 		clusterPools = &hivev1.ClusterPoolList{}
 		if err := hiveClient.List(ctx, clusterPools, fallbackOption); err != nil {

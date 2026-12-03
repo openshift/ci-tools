@@ -25,7 +25,6 @@ import (
 	utilerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/tools/record"
-	"k8s.io/utils/ptr"
 	ctrlbldr "sigs.k8s.io/controller-runtime/pkg/builder"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
@@ -407,7 +406,7 @@ func (r *reconciler) generateCIOperatorConfig(log *logrus.Entry, ec *ephemeralcl
 		Resources: resources,
 		Tests: []api.TestStepConfiguration{{
 			As:           EphemeralClusterTestName,
-			Cron:         ptr.To("@yearly"),
+			Cron:         new("@yearly"),
 			ClusterClaim: ec.Spec.CIOperator.Test.ClusterClaim,
 			MultiStageTestConfiguration: &api.MultiStageTestConfiguration{
 				Workflow: &ec.Spec.CIOperator.Test.Workflow,
@@ -1042,7 +1041,7 @@ func (r *reconciler) abortProwJob(ctx context.Context, log *logrus.Entry, ec *ep
 
 	pj.Status.State = prowv1.AbortedState
 	pj.Status.Description = reason
-	pj.Status.CompletionTime = ptr.To(metav1.NewTime(r.now()))
+	pj.Status.CompletionTime = new(metav1.NewTime(r.now()))
 
 	if err := r.masterClient.Update(ctx, pj); err != nil {
 		return fmt.Errorf("abort prowjob: %w", err)

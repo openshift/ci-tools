@@ -53,7 +53,6 @@ func TestGetImageStreamTag(t *testing.T) {
 	ctx := context.Background()
 
 	for _, imageStreamTag := range imageStreamTags.Items {
-		imageStreamTag := imageStreamTag
 		t.Run(imageStreamTag.Name, func(t *testing.T) {
 			t.Parallel()
 			key := ctrlruntimeclient.ObjectKey{Namespace: "ci-op-jpdy23wx", Name: imageStreamTag.Name}

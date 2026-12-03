@@ -38,7 +38,7 @@ func (s *certificateGenerator) Patches() []cinitmanifest.Patch {
 	return s.clusterInstall.Onboard.Certificate.Patches
 }
 
-func (s *certificateGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
+func (s *certificateGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
 	host, err := s.imageRegistryPublicHost(ctx, log)
 	if err != nil {
 		return nil, fmt.Errorf("image registry public host: %w", err)
@@ -47,7 +47,7 @@ func (s *certificateGenerator) Generate(ctx context.Context, log *logrus.Entry) 
 	manifests := s.generateCertificateManifests(s.clusterInstall.InstallConfig.BaseDomain, host)
 
 	outputPath := CertificateManifestPath(s.clusterInstall.Onboard.ReleaseRepo, s.clusterInstall.ClusterName)
-	pathToManifests := make(map[string][]interface{})
+	pathToManifests := make(map[string][]any)
 	pathToManifests[outputPath] = manifests
 
 	return pathToManifests, nil
@@ -77,8 +77,8 @@ func (s *certificateGenerator) imageRegistryPublicHost(ctx context.Context, log 
 	return "", fmt.Errorf("no public registry host could be located")
 }
 
-func (s *certificateGenerator) generateCertificateManifests(baseDomain, imageRegistryHost string) []interface{} {
-	manifests := make([]interface{}, 0)
+func (s *certificateGenerator) generateCertificateManifests(baseDomain, imageRegistryHost string) []any {
+	manifests := make([]any, 0)
 	platform := "aws"
 	project := "openshift-ci-infra"
 	issuer := "cert-issuer-aws"
@@ -88,21 +88,21 @@ func (s *certificateGenerator) generateCertificateManifests(baseDomain, imageReg
 		issuer = "cert-issuer-ci-build-farm"
 	}
 
-	apiServerCert := map[string]interface{}{
+	apiServerCert := map[string]any{
 		"kind": "Certificate",
-		"metadata": map[string]interface{}{
-			"labels": map[string]interface{}{
+		"metadata": map[string]any{
+			"labels": map[string]any{
 				"project":  project,
 				"platform": platform,
 			},
 			"name":      "apiserver-tls",
 			"namespace": "openshift-config",
 		},
-		"spec": map[string]interface{}{
-			"dnsNames": []interface{}{
+		"spec": map[string]any{
+			"dnsNames": []any{
 				fmt.Sprintf("api.%s.%s", s.clusterInstall.ClusterName, baseDomain),
 			},
-			"issuerRef": map[string]interface{}{
+			"issuerRef": map[string]any{
 				"kind": "ClusterIssuer",
 				"name": issuer,
 			},
@@ -111,22 +111,22 @@ func (s *certificateGenerator) generateCertificateManifests(baseDomain, imageReg
 		"apiVersion": "cert-manager.io/v1",
 	}
 
-	appsCert := map[string]interface{}{
+	appsCert := map[string]any{
 		"apiVersion": "cert-manager.io/v1",
 		"kind":       "Certificate",
-		"metadata": map[string]interface{}{
-			"labels": map[string]interface{}{
+		"metadata": map[string]any{
+			"labels": map[string]any{
 				"project":  project,
 				"platform": platform,
 			},
 			"name":      "apps-tls",
 			"namespace": "openshift-ingress",
 		},
-		"spec": map[string]interface{}{
-			"dnsNames": []interface{}{
+		"spec": map[string]any{
+			"dnsNames": []any{
 				fmt.Sprintf("*.apps.%s.%s", s.clusterInstall.ClusterName, baseDomain),
 			},
-			"issuerRef": map[string]interface{}{
+			"issuerRef": map[string]any{
 				"kind": "ClusterIssuer",
 				"name": issuer,
 			},
@@ -134,21 +134,21 @@ func (s *certificateGenerator) generateCertificateManifests(baseDomain, imageReg
 		},
 	}
 
-	imageRegistryCert := map[string]interface{}{
+	imageRegistryCert := map[string]any{
 		"apiVersion": "cert-manager.io/v1",
 		"kind":       "Certificate",
-		"metadata": map[string]interface{}{
-			"labels": map[string]interface{}{
+		"metadata": map[string]any{
+			"labels": map[string]any{
 				"gcp-project": "openshift-ci-infra",
 			},
 			"name":      "registry-tls",
 			"namespace": "openshift-image-registry",
 		},
-		"spec": map[string]interface{}{
-			"dnsNames": []interface{}{
+		"spec": map[string]any{
+			"dnsNames": []any{
 				imageRegistryHost,
 			},
-			"issuerRef": map[string]interface{}{
+			"issuerRef": map[string]any{
 				"kind": "ClusterIssuer",
 				"name": "cert-issuer",
 			},

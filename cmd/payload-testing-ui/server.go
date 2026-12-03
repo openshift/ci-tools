@@ -367,13 +367,13 @@ func (s *server) runDetails(w http.ResponseWriter, r *http.Request) {
 }
 
 func keyFromPath(path string) ctrlruntimeclient.ObjectKey {
-	i := strings.Index(path, "/")
-	if i == -1 {
+	before, after, ok := strings.Cut(path, "/")
+	if !ok {
 		return ctrlruntimeclient.ObjectKey{}
 	}
 	return ctrlruntimeclient.ObjectKey{
-		Namespace: path[:i],
-		Name:      path[i+1:],
+		Namespace: before,
+		Name:      after,
 	}
 }
 

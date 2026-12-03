@@ -2,6 +2,7 @@ package v1
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -37,9 +38,7 @@ func (t *TestImageStreamTagImport) WithImageStreamLabels() *TestImageStreamTagIm
 	if t.Labels == nil {
 		t.Labels = map[string]string{}
 	}
-	for k, v := range LabelsForImageStreamTag(t.Spec.Namespace, t.Spec.Name) {
-		t.Labels[k] = v
-	}
+	maps.Copy(t.Labels, LabelsForImageStreamTag(t.Spec.Namespace, t.Spec.Name))
 	return t
 }
 

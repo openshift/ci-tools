@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -228,7 +229,7 @@ func (i *kvSubPathInjector) injectSubpathInfoIfNeeded(reponseBody []byte, r *htt
 		return nil
 	}
 
-	response.Data = map[string]interface{}{"keys": additionalFolders}
+	response.Data = map[string]any{"keys": additionalFolders}
 	serializedResponse, err := json.Marshal(response)
 	if err != nil {
 		return fmt.Errorf("failed to serialize response after updating it: %w", err)
@@ -255,13 +256,7 @@ type PathPerms struct {
 }
 
 func hasListCapability(capabilities []string) bool {
-	for _, capability := range capabilities {
-		if capability == "list" {
-			return true
-		}
-	}
-
-	return false
+	return slices.Contains(capabilities, "list")
 }
 
 type keypairReloader struct {
@@ -343,7 +338,6 @@ func loadKubeconfigs(kubernetesOptions flagutil.KubernetesOptions, callBack func
 
 	clients := map[string]ctrlruntimeclient.Client{}
 	for cluster, config := range kubeconfigs {
-		cluster, config := cluster, config
 		client, err := ctrlruntimeclient.New(&config, ctrlruntimeclient.Options{})
 		if err != nil {
 			return nil, fmt.Errorf("failed to construct client for cluster %s: %w", cluster, err)

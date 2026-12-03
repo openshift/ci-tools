@@ -8,8 +8,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/sirupsen/logrus"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/openshift/ci-tools/pkg/api"
 	"github.com/openshift/ci-tools/pkg/api/secretgenerator"
 	"github.com/openshift/ci-tools/pkg/clusterinit/clusterinstall"
@@ -116,7 +114,7 @@ func TestUpdateSecretGeneratorConfig(t *testing.T) {
 			name: "basic",
 			ci: clusterinstall.ClusterInstall{
 				ClusterName: "newcluster",
-				Onboard:     clusterinstall.Onboard{Unmanaged: ptr.To(false), Multiarch: ptr.To(true)},
+				Onboard:     clusterinstall.Onboard{Unmanaged: new(false), Multiarch: new(true)},
 			},
 			input: SecretGenConfig{
 				{

@@ -77,7 +77,7 @@ func WriteCallbackFixture(t *testing.T, data []byte) {
 	testhelper.WriteToFixture(t, "_callback", data)
 }
 
-func ReadCallbackFixture(t *testing.T, callback interface{}) {
+func ReadCallbackFixture(t *testing.T, callback any) {
 	data := testhelper.ReadFromFixture(t, "_callback")
 	if err := yaml.Unmarshal(data, callback); err != nil {
 		t.Errorf("failed to unmarshal payload: %v", err)

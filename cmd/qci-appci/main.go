@@ -289,8 +289,8 @@ func modifyRequest(req *http.Request, quayService QuayService, appTokenService A
 		req.URL.RawQuery = values.Encode()
 	} else {
 		value := req.Header.Get("Authorization")
-		if strings.HasPrefix(value, "Bearer ") {
-			clusterToken := strings.TrimPrefix(value, "Bearer ")
+		if after, ok := strings.CutPrefix(value, "Bearer "); ok {
+			clusterToken := after
 			if valid, err := appTokenService.Validate(clusterToken); err != nil {
 				logrus.WithError(err).Error("Failed to validate token")
 			} else if valid {
@@ -336,7 +336,7 @@ func (s *JWTTokenService) hmacSampleSecret() []byte {
 }
 
 func (s *JWTTokenService) Validate(tokenString string) (bool, error) {
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
+	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}

@@ -68,7 +68,7 @@ type signedCommitClient interface {
 	UpdateRef(string, string, string, string, bool) error
 	DeleteRef(string, string, string) error
 	GetRef(string, string, string) (string, error)
-	MutateWithGitHubAppsSupport(context.Context, interface{}, githubql.Input, map[string]interface{}, string) error
+	MutateWithGitHubAppsSupport(context.Context, any, githubql.Input, map[string]any, string) error
 }
 
 // gitOutput reads repository data without invoking a shell.

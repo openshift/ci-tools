@@ -974,7 +974,7 @@ func TestGenerateJobs(t *testing.T) {
 			id: "sharded presubmit",
 			config: &ciop.ReleaseBuildConfiguration{
 				Tests: []ciop.TestStepConfiguration{
-					{As: "unit", ShardCount: intPointer(3), ContainerTestConfiguration: &ciop.ContainerTestConfiguration{From: "bin"}},
+					{As: "unit", ShardCount: new(3), ContainerTestConfiguration: &ciop.ContainerTestConfiguration{From: "bin"}},
 				},
 			},
 			repoInfo: &ciop.Metadata{
@@ -1131,10 +1131,6 @@ func pruneForTests(jobConfig *prowconfig.JobConfig) {
 			jobConfig.PostsubmitsStatic[repo][i].UtilityConfig = prowconfig.UtilityConfig{}
 		}
 	}
-}
-
-func intPointer(val int) *int {
-	return &val
 }
 
 func TestBundleWithCapabilities(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,13 +58,7 @@ func (a *ServiceAccountAuthorizer) Authorize(request *http.Request) (int, error)
 	if review == nil || !review.Status.Authenticated || review.Status.Error != "" {
 		return http.StatusUnauthorized, errors.New("unauthorized")
 	}
-	audienceAccepted := false
-	for _, audience := range review.Status.Audiences {
-		if audience == ObservationAudience {
-			audienceAccepted = true
-			break
-		}
-	}
+	audienceAccepted := slices.Contains(review.Status.Audiences, ObservationAudience)
 	if !audienceAccepted {
 		return http.StatusUnauthorized, errors.New("unauthorized")
 	}

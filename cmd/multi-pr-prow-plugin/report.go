@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -87,9 +88,10 @@ func (r *reporter) reportNewProwJob(prowJob *prowv1.ProwJob, jr jobRun, logger *
 			return false, nil
 		}
 
-		text := fmt.Sprintf("[Job logs and status](%s)\nIncluded PRs: \n", created.Status.URL)
+		var text strings.Builder
+		text.WriteString(fmt.Sprintf("[Job logs and status](%s)\nIncluded PRs: \n", created.Status.URL))
 		for _, pr := range jr.AdditionalPRs {
-			text += fmt.Sprintf("* %s/%s#%d\n", pr.Base.Repo.Owner.Login, pr.Base.Repo.Name, pr.Number)
+			text.WriteString(fmt.Sprintf("* %s/%s#%d\n", pr.Base.Repo.Owner.Login, pr.Base.Repo.Name, pr.Number))
 		}
 		checkRun := github.CheckRun{
 			HeadSHA: jr.OriginPR.Head.SHA,
@@ -97,7 +99,7 @@ func (r *reporter) reportNewProwJob(prowJob *prowv1.ProwJob, jr jobRun, logger *
 			Output: github.CheckRunOutput{
 				Title:   created.Spec.Job,
 				Summary: "Job Triggered",
-				Text:    text,
+				Text:    text.String(),
 			},
 			Name: created.Spec.Job,
 		}

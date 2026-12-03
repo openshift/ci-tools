@@ -17,7 +17,7 @@ func TestCloudCredentialManifests(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		ci            clusterinstall.ClusterInstall
-		wantManifests map[string][]interface{}
+		wantManifests map[string][]any
 		wantErr       error
 	}{
 		{
@@ -30,23 +30,23 @@ func TestCloudCredentialManifests(t *testing.T) {
 					CloudCredential: clusterinstall.CloudCredential{AWS: &aws.CloudCredential{}},
 				},
 			},
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"/release/repo/clusters/build-clusters/build99/cloud-credential/cluster-init-credentials-request-aws.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "cloudcredential.openshift.io/v1",
 						"kind":       "CredentialsRequest",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name":      "cluster-init",
 							"namespace": "openshift-cloud-credential-operator",
 						},
-						"spec": map[string]interface{}{
-							"providerSpec": map[string]interface{}{
+						"spec": map[string]any{
+							"providerSpec": map[string]any{
 								"apiVersion": "cloudcredential.openshift.io/v1",
 								"kind":       "AWSProviderSpec",
-								"statementEntries": []interface{}{
-									map[string]interface{}{
+								"statementEntries": []any{
+									map[string]any{
 										"resource": "*",
-										"action": []interface{}{
+										"action": []any{
 											"ec2:DescribeSubnets",
 											"ec2:DescribeSecurityGroups",
 										},
@@ -54,11 +54,11 @@ func TestCloudCredentialManifests(t *testing.T) {
 									},
 								},
 							},
-							"secretRef": map[string]interface{}{
+							"secretRef": map[string]any{
 								"name":      "cluster-init-cloud-credentials",
 								"namespace": "ci",
 							},
-							"serviceAccountNames": []interface{}{
+							"serviceAccountNames": []any{
 								"cluster-init",
 							},
 						},

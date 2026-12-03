@@ -120,12 +120,13 @@ func main() {
 
 func manageIssues(client githubClient, githubLogin string, repoInfo *config.Info, branches sets.Set[string], logger *logrus.Entry) error {
 	var branchTokens []string
-	body := fmt.Sprintf("The following branches are being fast-forwarded from the current development branch (%s) as placeholders for future releases. No merging is allowed into these release branches until they are unfrozen for production release.\n\n", repoInfo.Branch)
+	var body strings.Builder
+	body.WriteString(fmt.Sprintf("The following branches are being fast-forwarded from the current development branch (%s) as placeholders for future releases. No merging is allowed into these release branches until they are unfrozen for production release.\n\n", repoInfo.Branch))
 	for _, branch := range sets.List(branches) {
-		body += fmt.Sprintf(" - `%s`\n", branch)
+		body.WriteString(fmt.Sprintf(" - `%s`\n", branch))
 		branchTokens = append(branchTokens, fmt.Sprintf("branch:%s", branch))
 	}
-	body += "\nFor more information, see the [branching documentation](https://docs.ci.openshift.org/architecture/branching/)."
+	body.WriteString("\nFor more information, see the [branching documentation](https://docs.ci.openshift.org/architecture/branching/).")
 	title := fmt.Sprintf("Future Release Branches Frozen For Merging | %s", strings.Join(branchTokens, " "))
 
 	query := fmt.Sprintf("is:issue state:open label:\"tide/merge-blocker\" repo:%s/%s author:%s", repoInfo.Org, repoInfo.Repo, githubLogin)
@@ -166,7 +167,7 @@ func manageIssues(client githubClient, githubLogin string, repoInfo *config.Info
 	if len(issues) != 0 {
 		logger = logger.WithField("merge-blocker", issues[0])
 		existing := issues[0]
-		needsUpdate := existing.Title != title || existing.Body != body
+		needsUpdate := existing.Title != title || existing.Body != body.String()
 		if !needsUpdate {
 			logger.Info("Current merge-blocker issue is up to date, no update necessary.")
 			return nil
@@ -174,7 +175,7 @@ func manageIssues(client githubClient, githubLogin string, repoInfo *config.Info
 
 		toBeUpdated := existing
 		toBeUpdated.Title = title
-		toBeUpdated.Body = body
+		toBeUpdated.Body = body.String()
 
 		if _, err := client.EditIssue(repoInfo.Org, repoInfo.Repo, existing.Number, &toBeUpdated); err != nil {
 			logger.WithError(err).Error("Failed to update issue.")
@@ -183,7 +184,7 @@ func manageIssues(client githubClient, githubLogin string, repoInfo *config.Info
 		logger.WithField("number", toBeUpdated.Number).Info("Updated issue")
 	} else {
 		// we need to create a new issue
-		issueNumber, err := client.CreateIssue(repoInfo.Org, repoInfo.Repo, title, body, 0, []string{"tide/merge-blocker"}, []string{})
+		issueNumber, err := client.CreateIssue(repoInfo.Org, repoInfo.Repo, title, body.String(), 0, []string{"tide/merge-blocker"}, []string{})
 		if err != nil {
 			logger.WithError(err).Error("Failed to create merge blocker issue.")
 			return err

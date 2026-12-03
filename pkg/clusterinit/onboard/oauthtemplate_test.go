@@ -8,8 +8,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/sirupsen/logrus"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/openshift/ci-tools/pkg/clusterinit/clusterinstall"
 )
 
@@ -20,7 +18,7 @@ func TestUpdateOAuthTemplate(t *testing.T) {
 		name           string
 		clusterInstall clusterinstall.ClusterInstall
 		oauthTemplate  string
-		wantManifests  map[string][]interface{}
+		wantManifests  map[string][]any
 		wantErr        error
 	}{
 		{
@@ -28,51 +26,51 @@ func TestUpdateOAuthTemplate(t *testing.T) {
 			clusterInstall: clusterinstall.ClusterInstall{
 				ClusterName: clusterName,
 				Onboard: clusterinstall.Onboard{
-					OSD:         ptr.To(false),
-					Hosted:      ptr.To(false),
-					Unmanaged:   ptr.To(false),
+					OSD:         new(false),
+					Hosted:      new(false),
+					Unmanaged:   new(false),
 					ReleaseRepo: releaseRepo,
 				},
 			},
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"/release/repo/clusters/build-clusters/build99/assets/admin_cluster_oauth_template.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "template.openshift.io/v1",
 						"kind":       "Template",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name":      "cluster-oauth-template",
 							"namespace": "openshift",
 						},
-						"objects": []interface{}{
-							map[string]interface{}{
+						"objects": []any{
+							map[string]any{
 								"apiVersion": "config.openshift.io/v1",
 								"kind":       "OAuth",
-								"metadata": map[string]interface{}{
+								"metadata": map[string]any{
 									"name": "cluster",
 								},
-								"spec": map[string]interface{}{
-									"identityProviders": []interface{}{
-										map[string]interface{}{
+								"spec": map[string]any{
+									"identityProviders": []any{
+										map[string]any{
 											"mappingMethod": "claim",
 											"name":          "RedHat_Internal_SSO",
-											"openID": map[string]interface{}{
-												"claims": map[string]interface{}{
-													"email": []interface{}{
+											"openID": map[string]any{
+												"claims": map[string]any{
+													"email": []any{
 														"email",
 													},
-													"name": []interface{}{
+													"name": []any{
 														"name",
 													},
-													"preferredUsername": []interface{}{
+													"preferredUsername": []any{
 														"preferred_username",
 														"email",
 													},
 												},
 												"clientID": fmt.Sprintf("${%s}", "build99_id"),
-												"clientSecret": map[string]interface{}{
+												"clientSecret": map[string]any{
 													"name": "dex-rh-sso",
 												},
-												"extraScopes": []interface{}{
+												"extraScopes": []any{
 													"email",
 													"profile",
 												},
@@ -81,14 +79,14 @@ func TestUpdateOAuthTemplate(t *testing.T) {
 											"type": "OpenID",
 										},
 									},
-									"tokenConfig": map[string]interface{}{
+									"tokenConfig": map[string]any{
 										"accessTokenMaxAgeSeconds": 2419200,
 									},
 								},
 							},
 						},
-						"parameters": []interface{}{
-							map[string]interface{}{
+						"parameters": []any{
+							map[string]any{
 								"name":        "build99_id",
 								"required":    true,
 								"description": "build99_id",

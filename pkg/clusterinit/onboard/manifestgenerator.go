@@ -89,12 +89,12 @@ func (w *manifestGeneratorStep) Run(ctx context.Context) error {
 	return nil
 }
 
-func (w *manifestGeneratorStep) marshalManifests(manifests []interface{}, patches []cinitmanifest.Patch) ([]byte, error) {
+func (w *manifestGeneratorStep) marshalManifests(manifests []any, patches []cinitmanifest.Patch) ([]byte, error) {
 	manifestsBytes := make([][]byte, 0, len(manifests))
 
 	for _, manifest := range manifests {
 		var manifestBytes []byte
-		var manifestMap map[string]interface{}
+		var manifestMap map[string]any
 
 		switch value := manifest.(type) {
 		case []byte:
@@ -103,7 +103,7 @@ func (w *manifestGeneratorStep) marshalManifests(manifests []interface{}, patche
 			if err != nil {
 				return nil, fmt.Errorf("unmarshal: %w", err)
 			}
-		case map[string]interface{}:
+		case map[string]any:
 			manifestMap = value
 			bytes, err := yaml.Marshal(manifest)
 			if err != nil {

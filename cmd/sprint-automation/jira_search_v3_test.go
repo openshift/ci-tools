@@ -14,7 +14,7 @@ import (
 	jiraapi "github.com/andygrunwald/go-jira"
 )
 
-func jiraTestWriteJSON(w http.ResponseWriter, v interface{}) {
+func jiraTestWriteJSON(w http.ResponseWriter, v any) {
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}

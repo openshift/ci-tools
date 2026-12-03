@@ -442,7 +442,7 @@ func handleRoot(writer http.ResponseWriter, request *http.Request) {
 	writer.WriteHeader(http.StatusOK)
 }
 
-func loadConfig(configPath string, config interface{}) error {
+func loadConfig(configPath string, config any) error {
 	configContent, err := os.ReadFile(configPath)
 	if err != nil {
 		return fmt.Errorf("failed to read config: %w", err)
@@ -453,7 +453,7 @@ func loadConfig(configPath string, config interface{}) error {
 	return nil
 }
 
-func loadKeywordsConfig(configPath string, config interface{}) error {
+func loadKeywordsConfig(configPath string, config any) error {
 	return loadConfig(configPath, config)
 }
 

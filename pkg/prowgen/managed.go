@@ -3,6 +3,7 @@ package prowgen
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"github.com/ghodss/yaml"
@@ -44,15 +45,11 @@ func (r *ManagedRepo) isManaged(branch string) bool {
 	if r == nil {
 		return false
 	}
-	for _, b := range r.ExcludeBranches {
-		if b == branch {
-			return false
-		}
+	if slices.Contains(r.ExcludeBranches, branch) {
+		return false
 	}
-	for _, b := range r.Branches {
-		if b == branch {
-			return true
-		}
+	if slices.Contains(r.Branches, branch) {
+		return true
 	}
 	if r.AllBranches {
 		return true

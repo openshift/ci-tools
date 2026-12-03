@@ -103,7 +103,7 @@ path "secret/metadata/team-1/*" {
 		clientName         string
 		client             *vaultclient.VaultClient
 		expectedStatusCode int
-		expectedKeys       []interface{}
+		expectedKeys       []any
 	}
 
 	testCases := []struct {
@@ -113,27 +113,27 @@ path "secret/metadata/team-1/*" {
 		{
 			path: "secret/metadata",
 			clientTestCases: []clientTestCase{
-				{"rootDirect", rootDirect, 200, []interface{}{"team-1/", "team-2/", "top-level"}},
+				{"rootDirect", rootDirect, 200, []any{"team-1/", "team-2/", "top-level"}},
 				{"team1Direct", team1Direct, 403, nil},
-				{"rootProxy", rootProxy, 200, []interface{}{"team-1/", "team-2/", "top-level"}},
-				{"team1Proxied", team1Proxy, 200, []interface{}{"team-1/"}},
+				{"rootProxy", rootProxy, 200, []any{"team-1/", "team-2/", "top-level"}},
+				{"team1Proxied", team1Proxy, 200, []any{"team-1/"}},
 			},
 		},
 		{
 			path: "secret/metadata/team-1",
 			clientTestCases: []clientTestCase{
-				{"rootDirect", rootDirect, 200, []interface{}{"team-1"}},
-				{"team1Direct", team1Direct, 200, []interface{}{"team-1"}},
-				{"rootProxy", rootProxy, 200, []interface{}{"team-1"}},
-				{"team1Proxied", team1Proxy, 200, []interface{}{"team-1"}},
+				{"rootDirect", rootDirect, 200, []any{"team-1"}},
+				{"team1Direct", team1Direct, 200, []any{"team-1"}},
+				{"rootProxy", rootProxy, 200, []any{"team-1"}},
+				{"team1Proxied", team1Proxy, 200, []any{"team-1"}},
 			},
 		},
 		{
 			path: "secret/metadata/team-2",
 			clientTestCases: []clientTestCase{
-				{"rootDirect", rootDirect, 200, []interface{}{"team-2"}},
+				{"rootDirect", rootDirect, 200, []any{"team-2"}},
 				{"team1Direct", team1Direct, 403, nil},
-				{"rootProxy", rootProxy, 200, []interface{}{"team-2"}},
+				{"rootProxy", rootProxy, 200, []any{"team-2"}},
 				{"team1Proxied", team1Proxy, 403, nil},
 			},
 		},
@@ -151,7 +151,6 @@ path "secret/metadata/team-1/*" {
 	for _, tc := range testCases {
 		t.Run(tc.path, func(t *testing.T) {
 			for _, clientTestCase := range tc.clientTestCases {
-				clientTestCase := clientTestCase
 				t.Run(fmt.Sprintf("%s: %d - %v", clientTestCase.clientName, clientTestCase.expectedStatusCode, clientTestCase.expectedKeys), func(t *testing.T) {
 					t.Parallel()
 					result, err := clientTestCase.client.Logical().List(tc.path)
@@ -166,11 +165,11 @@ path "secret/metadata/team-1/*" {
 						return
 					}
 
-					var actualKeys interface{}
+					var actualKeys any
 					if result != nil && result.Data != nil && result.Data["keys"] != nil {
 						actualKeys = result.Data["keys"]
 					}
-					var expected interface{}
+					var expected any
 					if len(clientTestCase.expectedKeys) > 0 {
 						expected = clientTestCase.expectedKeys
 					}

@@ -472,7 +472,7 @@ func TestStaticJobVolumeAccumulationIsDeterministic(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			const iterations = 100
 			want := float64(1 << 53)
-			for i := 0; i < iterations; i++ {
+			for i := range iterations {
 				cv := newClusterVolume()
 				jc := jobConfig(tc.presubmits)
 				jobsForProjection, err := cv.classifyJobsForProjection(jc, "jobs.yaml", jobRoot{}, config, jobVolumes)
@@ -723,7 +723,7 @@ func TestFindClusterForJobConfigBreaksTiesDeterministically(t *testing.T) {
 		expected = "build02"
 	}
 
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		cv := &clusterVolume{
 			clusterVolumeMap: map[string]map[string]float64{
 				"aws": {"build02": 0, "build01": 0},
@@ -769,7 +769,7 @@ func TestFindClusterForJobConfigTieBreakIsIndependentOfCheckoutRoot(t *testing.T
 	firstRoot := "checkout-a"
 	firstPath := filepath.Join(firstRoot, relativePath)
 	secondRoot := ""
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		candidateRoot := fmt.Sprintf("checkout-%d", i)
 		if winnerForPath(filepath.Join(candidateRoot, relativePath)) != winnerForPath(firstPath) {
 			secondRoot = candidateRoot
@@ -1136,7 +1136,7 @@ func TestFullDispatchInvalidatesDigestBeforeGobReplacement(t *testing.T) {
 
 	writerCalled := false
 	directorySyncErr := &dispatcher.GobWriteCommittedError{Err: errors.New("directory sync failed")}
-	err = writeFullDispatchAssignments(jobsStoragePath, map[string]dispatcher.ProwJobData{}, func(_ string, _ interface{}) error {
+	err = writeFullDispatchAssignments(jobsStoragePath, map[string]dispatcher.ProwJobData{}, func(_ string, _ any) error {
 		writerCalled = true
 		if got, valid, err := readPublishedInventoryDigest(digestPath); err != nil || valid || got != "" {
 			t.Errorf("digest visible during Gob replacement = %q, valid %t, err %v; expected invalid", got, valid, err)

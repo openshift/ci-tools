@@ -84,7 +84,7 @@ func resolveAndRespond(resolver Resolver, config api.ReleaseBuildConfiguration, 
 	if err != nil {
 		metrics.RecordError("failed to resolve config with registry", resolverMetrics.ErrorRate)
 		w.WriteHeader(http.StatusBadRequest)
-		if _, writeErr := w.Write([]byte(fmt.Sprintf("failed to resolve config: %v", err))); writeErr != nil {
+		if _, writeErr := w.Write(fmt.Appendf(nil, "failed to resolve config: %v", err)); writeErr != nil {
 			logger.WithError(writeErr).Warning("failed to write body after config resolving failed")
 		}
 		fmt.Fprintf(w, "failed to resolve config with registry: %v", err)

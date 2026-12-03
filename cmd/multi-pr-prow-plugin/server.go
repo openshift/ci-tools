@@ -271,10 +271,10 @@ func (s *server) determineJobRuns(comment string, originPR github.PullRequest) (
 				return nil, fmt.Errorf("%d PRs found which is more than the max of %d, will not process request", len(rawPRs), maxPRs)
 			}
 			for _, rawPR := range rawPRs {
-				if strings.HasPrefix(rawPR, githubURL) {
+				if after, ok := strings.CutPrefix(rawPR, githubURL); ok {
 					// When users copy/paste the command, GitHub likes to fully resolve the url into the value.
 					// we can catch this and convert it to the proper format.
-					rawPR = strings.Replace(strings.TrimPrefix(rawPR, githubURL), "/pull/", "#", 1)
+					rawPR = strings.Replace(after, "/pull/", "#", 1)
 				}
 
 				orgSplit := strings.Split(rawPR, "/")
@@ -479,11 +479,11 @@ func determineProwJobName(jr jobRun) string {
 		repo := pr.Base.Repo
 		return fmt.Sprintf("%s-%s-%d", repo.Owner.Login, repo.Name, pr.Number)
 	}
-	var additionalPRs string
+	var additionalPRs strings.Builder
 	for _, pr := range jr.AdditionalPRs {
-		additionalPRs += formatPR(pr) + "-"
+		additionalPRs.WriteString(formatPR(pr) + "-")
 	}
-	return fmt.Sprintf("multi-pr-%s-%s%s", formatPR(jr.OriginPR), additionalPRs, jr.JobMetadata.Test)
+	return fmt.Sprintf("multi-pr-%s-%s%s", formatPR(jr.OriginPR), additionalPRs.String(), jr.JobMetadata.Test)
 }
 
 func createRefsForPullRequests(prs []github.PullRequest, configResolver ciOpConfigResolver, ghc githubClient) ([]prowv1.Refs, error) {

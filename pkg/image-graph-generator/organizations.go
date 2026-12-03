@@ -22,12 +22,12 @@ func (o *Operator) addOrganizationRef(org string) error {
 		} `graphql:"addOrganization(input: $input)"`
 	}
 
-	type AddOrganizationInput map[string]interface{}
+	type AddOrganizationInput map[string]any
 	input := AddOrganizationInput{
 		"name": org,
 	}
 
-	vars := map[string]interface{}{
+	vars := map[string]any{
 		"input": []AddOrganizationInput{input},
 	}
 
@@ -42,14 +42,14 @@ func (o *Operator) addOrganizationRef(org string) error {
 	return nil
 }
 
-func (o *Operator) resolveOrganization(org string) (map[string]interface{}, error) {
+func (o *Operator) resolveOrganization(org string) (map[string]any, error) {
 	if _, ok := o.organizations[org]; !ok {
 		if err := o.addOrganizationRef(org); err != nil {
 			return nil, err
 		}
 	}
 
-	return map[string]interface{}{
+	return map[string]any{
 		"id":   o.organizations[org],
 		"name": org,
 	}, nil

@@ -75,7 +75,7 @@ type UpgradeVersionBounds struct {
 }
 
 type UpgradePrerelease struct {
-	VersionBounds UpgradeVersionBounds `json:"version_bounds,omitempty"`
+	VersionBounds UpgradeVersionBounds `json:"version_bounds"`
 }
 
 type UpgradeCandidate struct {

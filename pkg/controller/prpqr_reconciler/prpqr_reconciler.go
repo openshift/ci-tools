@@ -5,8 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"reflect"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -607,9 +608,7 @@ func (r *reconciler) generateProwjob(ciopConfig *api.ReleaseBuildConfiguration,
 	var aggregateIndex *int
 	if aggregatedOptions != nil {
 		if aggregatedOptions.labels != nil {
-			for k, v := range aggregatedOptions.labels {
-				labels[k] = v
-			}
+			maps.Copy(labels, aggregatedOptions.labels)
 		}
 		annotations = map[string]string{
 			releaseJobNameAnnotation: aggregatedOptions.releaseJobName,
@@ -708,9 +707,7 @@ func (r *reconciler) generateProwjob(ciopConfig *api.ReleaseBuildConfiguration,
 	for orgRepo := range prsByRepo {
 		orgRepos = append(orgRepos, orgRepo)
 	}
-	sort.Slice(orgRepos, func(i, j int) bool {
-		return orgRepos[i] < orgRepos[j]
-	})
+	slices.Sort(orgRepos)
 	var refs []prowv1.Refs
 	for _, orgRepo := range orgRepos {
 		prsForRepo := prsByRepo[orgRepo]
@@ -943,10 +940,5 @@ func manageDependentProwJobsFinalizer(atLeastOneJobRunning bool, objMeta *metav1
 }
 
 func hasDependantProwJobsFinalizer(objMeta *metav1.ObjectMeta) bool {
-	for _, f := range objMeta.Finalizers {
-		if f == dependentProwJobsFinalizer {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(objMeta.Finalizers, dependentProwJobsFinalizer)
 }

@@ -32,8 +32,8 @@ var (
 type ClusterInstall struct {
 	ClusterName     string                          `json:"clusterName,omitempty"`
 	CredentialsMode operatorv1.CloudCredentialsMode `json:"credentialsMode,omitempty"`
-	Provision       Provision                       `json:"provision,omitempty"`
-	Onboard         Onboard                         `json:"onboard,omitempty"`
+	Provision       Provision                       `json:"provision"`
+	Onboard         Onboard                         `json:"onboard"`
 	InstallBase     string
 	Infrastructure  configv1.Infrastructure
 	InstallConfig   installconfig.InstallConfig
@@ -62,20 +62,20 @@ type Onboard struct {
 	// True if the token files are used in kubeconfigs. Set to true by default
 	UseTokenFileInKubeconfig   *bool                      `json:"useTokenFileInKubeconfig,omitempty"`
 	Multiarch                  *bool                      `json:"multiarch,omitempty"`
-	Dex                        Dex                        `json:"dex,omitempty"`
-	Certificate                Certificate                `json:"certificate,omitempty"`
-	CISchedulingWebhook        CISchedulingWebhook        `json:"ciSchedulingWebhook,omitempty"`
-	MachineSet                 MachineSet                 `json:"machineSet,omitempty"`
-	MultiarchBuilderController MultiarchBuilderController `json:"multiarchBuilderController,omitempty"`
-	ImageRegistry              ImageRegistry              `json:"imageRegistry,omitempty"`
-	PassthroughManifest        PassthroughManifest        `json:"passthrough,omitempty"`
-	CloudabilityAgent          CloudabilityAgent          `json:"cloudabilityAgent,omitempty"`
-	OpenshiftMonitoring        OpenshiftMonitoring        `json:"openshiftMonitoring,omitempty"`
-	MultiarchTuningOperator    MultiarchTuningOperator    `json:"multiarchTuningOperator,omitempty"`
-	CertManagerOperator        CertManagerOperator        `json:"certManagerOperator,omitempty"`
-	OAuthTemplate              OAuthTemplate              `json:"oauthTemplate,omitempty"`
-	CloudCredential            CloudCredential            `json:"cloudCredential,omitempty"`
-	NestedPodman               NestedPodman               `json:"nestedPodman,omitempty"`
+	Dex                        Dex                        `json:"dex"`
+	Certificate                Certificate                `json:"certificate"`
+	CISchedulingWebhook        CISchedulingWebhook        `json:"ciSchedulingWebhook"`
+	MachineSet                 MachineSet                 `json:"machineSet"`
+	MultiarchBuilderController MultiarchBuilderController `json:"multiarchBuilderController"`
+	ImageRegistry              ImageRegistry              `json:"imageRegistry"`
+	PassthroughManifest        PassthroughManifest        `json:"passthrough"`
+	CloudabilityAgent          CloudabilityAgent          `json:"cloudabilityAgent"`
+	OpenshiftMonitoring        OpenshiftMonitoring        `json:"openshiftMonitoring"`
+	MultiarchTuningOperator    MultiarchTuningOperator    `json:"multiarchTuningOperator"`
+	CertManagerOperator        CertManagerOperator        `json:"certManagerOperator"`
+	OAuthTemplate              OAuthTemplate              `json:"oauthTemplate"`
+	CloudCredential            CloudCredential            `json:"cloudCredential"`
+	NestedPodman               NestedPodman               `json:"nestedPodman"`
 }
 
 type Dex struct {
@@ -88,7 +88,7 @@ type CISchedulingWebhook struct {
 	types.SkipStep
 	types.ExcludeManifest
 	Patches     []manifest.Patch        `json:"patches,omitempty"`
-	AWS         aws.CISchedulingWebhook `json:"aws,omitempty"`
+	AWS         aws.CISchedulingWebhook `json:"aws"`
 	GenerateDNS bool                    `json:"dns,omitempty"`
 }
 
@@ -96,7 +96,7 @@ type MachineSet struct {
 	types.SkipStep
 	types.ExcludeManifest
 	Patches []manifest.Patch `json:"patches,omitempty"`
-	AWS     aws.MachineSet   `json:"aws,omitempty"`
+	AWS     aws.MachineSet   `json:"aws"`
 }
 
 type MultiarchBuilderController struct {

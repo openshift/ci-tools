@@ -163,7 +163,7 @@ func WriteShardedPluginConfig(pc *plugins.Configuration, target afero.Fs) (*plug
 	return pc, nil
 }
 
-func MkdirAndWrite(fs afero.Fs, path string, content interface{}) error {
+func MkdirAndWrite(fs afero.Fs, path string, content any) error {
 	dir := filepath.Dir(path)
 	if err := fs.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("failed to make dir %s: %w", dir, err)

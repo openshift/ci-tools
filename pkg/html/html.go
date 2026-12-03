@@ -30,7 +30,7 @@ const pageEnd = `</body>
 </html>
 `
 
-func WritePage(w http.ResponseWriter, title, bodyStart, end string, body *template.Template, data interface{}) error {
+func WritePage(w http.ResponseWriter, title, bodyStart, end string, body *template.Template, data any) error {
 	e := func(err error) error {
 		w.WriteHeader(http.StatusInternalServerError)
 		fmt.Fprintf(w, "%s: %v", http.StatusText(http.StatusInternalServerError), err)

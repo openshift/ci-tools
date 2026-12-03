@@ -588,15 +588,12 @@ func (o *JobRunTestCaseAnalyzerOptions) GetRelatedJobRuns(ctx context.Context) (
 
 		fmt.Printf("  launching findJobRunsWithRetry for %q\n", job.JobName)
 
-		waitGroup.Add(1)
-
-		go func() {
-			defer waitGroup.Done()
+		waitGroup.Go(func() {
 			jobRuns, err := o.findJobRunsWithRetry(ctx, job.JobName, jobRunLocator)
 			if err == nil {
 				resultCh <- jobRuns
 			}
-		}()
+		})
 	}
 	waitGroup.Wait()
 	close(resultCh)

@@ -30,7 +30,7 @@ type PodLifecycleMetricsEvent struct {
 	PodPhase               corev1.PodPhase `json:"pod_phase,omitempty"`
 	InitContainerRestarts  int             `json:"init_container_restarts,omitempty"`
 	InitContainerLastError string          `json:"init_container_last_error,omitempty"`
-	Timestamp              time.Time       `json:"timestamp,omitempty"`
+	Timestamp              time.Time       `json:"timestamp"`
 }
 
 func (e *PodLifecycleMetricsEvent) SetTimestamp(ts time.Time) {

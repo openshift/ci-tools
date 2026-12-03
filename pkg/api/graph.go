@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -565,10 +566,8 @@ func iterateAllEdges(nodes []*StepNode, alreadyIterated sets.Set[string], f func
 }
 
 func addToNode(parent, child *StepNode) bool {
-	for _, s := range parent.Children {
-		if s == child {
-			return false
-		}
+	if slices.Contains(parent.Children, child) {
+		return false
 	}
 	parent.Children = append(parent.Children, child)
 	return true
@@ -678,7 +677,7 @@ type CIOperatorStepDetailInfo struct {
 }
 
 func (c *CIOperatorStepDetailInfo) UnmarshalJSON(data []byte) error {
-	raw := map[string]interface{}{}
+	raw := map[string]any{}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}

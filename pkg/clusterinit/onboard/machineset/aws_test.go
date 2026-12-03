@@ -10,8 +10,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/sirupsen/logrus"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/openshift/ci-tools/pkg/clusterinit/clusterinstall"
 	"github.com/openshift/ci-tools/pkg/clusterinit/installconfig"
 	"github.com/openshift/ci-tools/pkg/clusterinit/types"
@@ -24,7 +22,7 @@ func TestGenerateManifests(t *testing.T) {
 		ci             *clusterinstall.ClusterInstall
 		subnets        *ec2.DescribeSubnetsOutput
 		securityGroups *ec2.DescribeSecurityGroupsOutput
-		wantManifests  map[string][]interface{}
+		wantManifests  map[string][]any
 		wantErr        error
 	}{
 		{
@@ -38,7 +36,7 @@ func TestGenerateManifests(t *testing.T) {
 									Architectures: map[string][]string{
 										types.ArchAMD64: {"us-east-1a"},
 									},
-									MachineAutoscaler: ptr.To(true),
+									MachineAutoscaler: new(true),
 								},
 								"infra": {
 									Architectures: map[string][]string{
@@ -67,90 +65,90 @@ func TestGenerateManifests(t *testing.T) {
 			},
 			subnets: &ec2.DescribeSubnetsOutput{
 				Subnets: []ec2types.Subnet{
-					{SubnetId: ptr.To("subnet-12345"), AvailabilityZone: ptr.To("us-east-1a")},
-					{SubnetId: ptr.To("subnet-67890"), AvailabilityZone: ptr.To("us-east-1b")},
+					{SubnetId: new("subnet-12345"), AvailabilityZone: new("us-east-1a")},
+					{SubnetId: new("subnet-67890"), AvailabilityZone: new("us-east-1b")},
 				},
 			},
 			securityGroups: &ec2.DescribeSecurityGroupsOutput{
 				SecurityGroups: []ec2types.SecurityGroup{
-					{GroupId: ptr.To("sg-12345"), GroupName: ptr.To("test-sg")},
+					{GroupId: new("sg-12345"), GroupName: new("test-sg")},
 				},
 			},
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"worker-amd64.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "machine.openshift.io/v1beta1",
 						"kind":       "MachineSet",
-						"metadata": map[string]interface{}{
-							"labels": map[string]interface{}{
+						"metadata": map[string]any{
+							"labels": map[string]any{
 								"machine.openshift.io/cluster-api-cluster": "",
 							},
 							"name":      "-worker-amd64-us-east-1a",
 							"namespace": "openshift-machine-api",
 						},
-						"spec": map[string]interface{}{
-							"selector": map[string]interface{}{
-								"matchLabels": map[string]interface{}{
+						"spec": map[string]any{
+							"selector": map[string]any{
+								"matchLabels": map[string]any{
 									"machine.openshift.io/cluster-api-cluster":    "",
 									"machine.openshift.io/cluster-api-machineset": "-worker-amd64-us-east-1a",
 								},
 							},
-							"template": map[string]interface{}{
-								"metadata": map[string]interface{}{
-									"labels": map[string]interface{}{
+							"template": map[string]any{
+								"metadata": map[string]any{
+									"labels": map[string]any{
 										"machine.openshift.io/cluster-api-cluster":      "",
 										"machine.openshift.io/cluster-api-machine-role": "worker",
 										"machine.openshift.io/cluster-api-machine-type": "worker",
 										"machine.openshift.io/cluster-api-machineset":   "-worker-amd64-us-east-1a",
 									},
 								},
-								"spec": map[string]interface{}{
-									"metadata": map[string]interface{}{
-										"labels": map[string]interface{}{
+								"spec": map[string]any{
+									"metadata": map[string]any{
+										"labels": map[string]any{
 											"node-role.kubernetes.io":        "worker",
 											"node-role.kubernetes.io/worker": "",
 										},
 									},
-									"providerSpec": map[string]interface{}{
-										"value": map[string]interface{}{
-											"credentialsSecret": map[string]interface{}{
+									"providerSpec": map[string]any{
+										"value": map[string]any{
+											"credentialsSecret": map[string]any{
 												"name": "aws-cloud-credentials",
 											},
-											"metadata": map[string]interface{}{
+											"metadata": map[string]any{
 												"creationTimestamp": nil,
 											},
-											"metadataServiceOptions": map[string]interface{}{},
-											"userDataSecret": map[string]interface{}{
+											"metadataServiceOptions": map[string]any{},
+											"userDataSecret": map[string]any{
 												"name": "worker-user-data",
 											},
-											"ami": map[string]interface{}{
+											"ami": map[string]any{
 												"id": "ami-x8664",
 											},
-											"tags": []interface{}{
-												map[string]interface{}{
+											"tags": []any{
+												map[string]any{
 													"name":  "kubernetes.io/cluster/",
 													"value": "owned",
 												},
 											},
-											"securityGroups": []interface{}{
-												map[string]interface{}{
-													"filters": []interface{}{
-														map[string]interface{}{
+											"securityGroups": []any{
+												map[string]any{
+													"filters": []any{
+														map[string]any{
 															"name": "tag:Name",
-															"values": []interface{}{
+															"values": []any{
 																"test-sg",
 															},
 														},
 													},
 												},
 											},
-											"blockDevices": []interface{}{
-												map[string]interface{}{
-													"ebs": map[string]interface{}{
+											"blockDevices": []any{
+												map[string]any{
+													"ebs": map[string]any{
 														"volumeType": "gp3",
 														"encrypted":  true,
 														"iops":       0,
-														"kmsKey": map[string]interface{}{
+														"kmsKey": map[string]any{
 															"arn": "",
 														},
 														"volumeSize": 120,
@@ -158,17 +156,17 @@ func TestGenerateManifests(t *testing.T) {
 												},
 											},
 											"deviceIndex": 0,
-											"iamInstanceProfile": map[string]interface{}{
+											"iamInstanceProfile": map[string]any{
 												"id": "-worker-profile",
 											},
 											"instanceType": ec2types.InstanceType("m6a.4xlarge"),
 											"kind":         "AWSMachineProviderConfig",
 											"publicIp":     true,
 											"apiVersion":   "machine.openshift.io/v1beta1",
-											"subnet": map[string]interface{}{
+											"subnet": map[string]any{
 												"id": "subnet-12345",
 											},
-											"placement": map[string]interface{}{
+											"placement": map[string]any{
 												"availabilityZone": "us-east-1a",
 												"region":           "us-east-1",
 											},
@@ -178,17 +176,17 @@ func TestGenerateManifests(t *testing.T) {
 							},
 						},
 					},
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "autoscaling.openshift.io/v1beta1",
 						"kind":       "MachineAutoscaler",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name":      "-worker-amd64-us-east-1a",
 							"namespace": "openshift-machine-api",
 						},
-						"spec": map[string]interface{}{
+						"spec": map[string]any{
 							"maxReplicas": 5,
 							"minReplicas": 0,
-							"scaleTargetRef": map[string]interface{}{
+							"scaleTargetRef": map[string]any{
 								"apiVersion": "machine.openshift.io/v1beta1",
 								"kind":       "MachineSet",
 								"name":       "-worker-amd64-us-east-1a",
@@ -197,45 +195,45 @@ func TestGenerateManifests(t *testing.T) {
 					},
 				},
 				"infra-amd64.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "machine.openshift.io/v1beta1",
 						"kind":       "MachineSet",
-						"metadata": map[string]interface{}{
-							"labels": map[string]interface{}{
+						"metadata": map[string]any{
+							"labels": map[string]any{
 								"machine.openshift.io/cluster-api-cluster": "",
 							},
 							"name":      "-infra-amd64-us-east-1b",
 							"namespace": "openshift-machine-api",
 						},
-						"spec": map[string]interface{}{
-							"selector": map[string]interface{}{
-								"matchLabels": map[string]interface{}{
+						"spec": map[string]any{
+							"selector": map[string]any{
+								"matchLabels": map[string]any{
 									"machine.openshift.io/cluster-api-cluster":    "",
 									"machine.openshift.io/cluster-api-machineset": "-infra-amd64-us-east-1b",
 								},
 							},
-							"template": map[string]interface{}{
-								"metadata": map[string]interface{}{
-									"labels": map[string]interface{}{
+							"template": map[string]any{
+								"metadata": map[string]any{
+									"labels": map[string]any{
 										"machine.openshift.io/cluster-api-cluster":      "",
 										"machine.openshift.io/cluster-api-machine-role": "infra",
 										"machine.openshift.io/cluster-api-machine-type": "infra",
 										"machine.openshift.io/cluster-api-machineset":   "-infra-amd64-us-east-1b",
 									},
 								},
-								"spec": map[string]interface{}{
-									"providerSpec": map[string]interface{}{
-										"value": map[string]interface{}{
-											"metadataServiceOptions": map[string]interface{}{},
-											"placement": map[string]interface{}{
+								"spec": map[string]any{
+									"providerSpec": map[string]any{
+										"value": map[string]any{
+											"metadataServiceOptions": map[string]any{},
+											"placement": map[string]any{
 												"availabilityZone": "us-east-1b",
 												"region":           "us-east-1",
 											},
-											"securityGroups": []interface{}{
-												map[string]interface{}{
-													"filters": []interface{}{
-														map[string]interface{}{
-															"values": []interface{}{
+											"securityGroups": []any{
+												map[string]any{
+													"filters": []any{
+														map[string]any{
+															"values": []any{
 																"test-sg",
 															},
 															"name": "tag:Name",
@@ -243,22 +241,22 @@ func TestGenerateManifests(t *testing.T) {
 													},
 												},
 											},
-											"subnet": map[string]interface{}{
+											"subnet": map[string]any{
 												"id": "subnet-12345",
 											},
-											"tags": []interface{}{
-												map[string]interface{}{
+											"tags": []any{
+												map[string]any{
 													"name":  "kubernetes.io/cluster/",
 													"value": "owned",
 												},
 											},
-											"metadata": map[string]interface{}{
+											"metadata": map[string]any{
 												"creationTimestamp": nil,
 											},
-											"blockDevices": []interface{}{
-												map[string]interface{}{
-													"ebs": map[string]interface{}{
-														"kmsKey": map[string]interface{}{
+											"blockDevices": []any{
+												map[string]any{
+													"ebs": map[string]any{
+														"kmsKey": map[string]any{
 															"arn": "",
 														},
 														"volumeSize": 120,
@@ -268,33 +266,33 @@ func TestGenerateManifests(t *testing.T) {
 													},
 												},
 											},
-											"credentialsSecret": map[string]interface{}{
+											"credentialsSecret": map[string]any{
 												"name": "aws-cloud-credentials",
 											},
-											"iamInstanceProfile": map[string]interface{}{
+											"iamInstanceProfile": map[string]any{
 												"id": "-worker-profile",
 											},
 											"instanceType": ec2types.InstanceType("m6a.4xlarge"),
 											"publicIp":     true,
-											"userDataSecret": map[string]interface{}{
+											"userDataSecret": map[string]any{
 												"name": "worker-user-data",
 											},
 											"apiVersion":  "machine.openshift.io/v1beta1",
 											"deviceIndex": 0,
 											"kind":        "AWSMachineProviderConfig",
-											"ami": map[string]interface{}{
+											"ami": map[string]any{
 												"id": "ami-x8664",
 											},
 										},
 									},
-									"metadata": map[string]interface{}{
-										"labels": map[string]interface{}{
+									"metadata": map[string]any{
+										"labels": map[string]any{
 											"node-role.kubernetes.io":       "infra",
 											"node-role.kubernetes.io/infra": "",
 										},
 									},
-									"taints": []interface{}{
-										map[string]interface{}{
+									"taints": []any{
+										map[string]any{
 											"effect": "NoSchedule",
 											"key":    "node-role.kubernetes.io/infra",
 										},
@@ -303,16 +301,16 @@ func TestGenerateManifests(t *testing.T) {
 							},
 						},
 					},
-					map[string]interface{}{
+					map[string]any{
 						"kind": "MachineAutoscaler",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name":      "-infra-amd64-us-east-1b",
 							"namespace": "openshift-machine-api",
 						},
-						"spec": map[string]interface{}{
+						"spec": map[string]any{
 							"maxReplicas": 5,
 							"minReplicas": 0,
-							"scaleTargetRef": map[string]interface{}{
+							"scaleTargetRef": map[string]any{
 								"name":       "-infra-amd64-us-east-1b",
 								"apiVersion": "machine.openshift.io/v1beta1",
 								"kind":       "MachineSet",
@@ -352,76 +350,76 @@ func TestGenerateManifests(t *testing.T) {
 			},
 			subnets: &ec2.DescribeSubnetsOutput{
 				Subnets: []ec2types.Subnet{
-					{SubnetId: ptr.To("subnet-12345"), AvailabilityZone: ptr.To("us-east-1a")},
+					{SubnetId: new("subnet-12345"), AvailabilityZone: new("us-east-1a")},
 				},
 			},
 			securityGroups: &ec2.DescribeSecurityGroupsOutput{
 				SecurityGroups: []ec2types.SecurityGroup{
-					{GroupId: ptr.To("sg-12345"), GroupName: ptr.To("test-sg")},
+					{GroupId: new("sg-12345"), GroupName: new("test-sg")},
 				},
 			},
-			wantManifests: map[string][]interface{}{
+			wantManifests: map[string][]any{
 				"infra-aarch64.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "machine.openshift.io/v1beta1",
 						"kind":       "MachineSet",
-						"metadata": map[string]interface{}{
-							"labels": map[string]interface{}{
+						"metadata": map[string]any{
+							"labels": map[string]any{
 								"machine.openshift.io/cluster-api-cluster": "",
 							},
 							"name":      "-infra-aarch64-us-east-1a",
 							"namespace": "openshift-machine-api",
 						},
-						"spec": map[string]interface{}{
-							"selector": map[string]interface{}{
-								"matchLabels": map[string]interface{}{
+						"spec": map[string]any{
+							"selector": map[string]any{
+								"matchLabels": map[string]any{
 									"machine.openshift.io/cluster-api-cluster":    "",
 									"machine.openshift.io/cluster-api-machineset": "-infra-aarch64-us-east-1a",
 								},
 							},
-							"template": map[string]interface{}{
-								"metadata": map[string]interface{}{
-									"labels": map[string]interface{}{
+							"template": map[string]any{
+								"metadata": map[string]any{
+									"labels": map[string]any{
 										"machine.openshift.io/cluster-api-cluster":      "",
 										"machine.openshift.io/cluster-api-machine-role": "infra",
 										"machine.openshift.io/cluster-api-machine-type": "infra",
 										"machine.openshift.io/cluster-api-machineset":   "-infra-aarch64-us-east-1a",
 									},
 								},
-								"spec": map[string]interface{}{
-									"metadata": map[string]interface{}{
-										"labels": map[string]interface{}{
+								"spec": map[string]any{
+									"metadata": map[string]any{
+										"labels": map[string]any{
 											"node-role.kubernetes.io":       "infra",
 											"node-role.kubernetes.io/infra": "",
 										},
 									},
-									"providerSpec": map[string]interface{}{
-										"value": map[string]interface{}{
-											"placement": map[string]interface{}{
+									"providerSpec": map[string]any{
+										"value": map[string]any{
+											"placement": map[string]any{
 												"availabilityZone": "us-east-1a",
 												"region":           "us-east-1",
 											},
-											"tags": []interface{}{
-												map[string]interface{}{
+											"tags": []any{
+												map[string]any{
 													"value": "owned",
 													"name":  "kubernetes.io/cluster/",
 												},
 											},
 											"apiVersion": "machine.openshift.io/v1beta1",
-											"iamInstanceProfile": map[string]interface{}{
+											"iamInstanceProfile": map[string]any{
 												"id": "-worker-profile",
 											},
 											"instanceType": ec2types.InstanceType("m6g.4xlarge"),
 											"deviceIndex":  0,
 											"publicIp":     true,
-											"userDataSecret": map[string]interface{}{
+											"userDataSecret": map[string]any{
 												"name": "worker-user-data",
 											},
-											"metadataServiceOptions": map[string]interface{}{},
-											"blockDevices": []interface{}{
-												map[string]interface{}{
-													"ebs": map[string]interface{}{
-														"kmsKey": map[string]interface{}{
+											"metadataServiceOptions": map[string]any{},
+											"blockDevices": []any{
+												map[string]any{
+													"ebs": map[string]any{
+														"kmsKey": map[string]any{
 															"arn": "",
 														},
 														"volumeSize": 120,
@@ -431,35 +429,35 @@ func TestGenerateManifests(t *testing.T) {
 													},
 												},
 											},
-											"credentialsSecret": map[string]interface{}{
+											"credentialsSecret": map[string]any{
 												"name": "aws-cloud-credentials",
 											},
 											"kind": "AWSMachineProviderConfig",
-											"metadata": map[string]interface{}{
+											"metadata": map[string]any{
 												"creationTimestamp": nil,
 											},
-											"securityGroups": []interface{}{
-												map[string]interface{}{
-													"filters": []interface{}{
-														map[string]interface{}{
+											"securityGroups": []any{
+												map[string]any{
+													"filters": []any{
+														map[string]any{
 															"name": "tag:Name",
-															"values": []interface{}{
+															"values": []any{
 																"test-sg",
 															},
 														},
 													},
 												},
 											},
-											"subnet": map[string]interface{}{
+											"subnet": map[string]any{
 												"id": "subnet-12345",
 											},
-											"ami": map[string]interface{}{
+											"ami": map[string]any{
 												"id": "ami-aarch64",
 											},
 										},
 									},
-									"taints": []interface{}{
-										map[string]interface{}{
+									"taints": []any{
+										map[string]any{
 											"effect": "NoSchedule",
 											"key":    "node-role.kubernetes.io/infra",
 										},
@@ -468,16 +466,16 @@ func TestGenerateManifests(t *testing.T) {
 							},
 						},
 					},
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "autoscaling.openshift.io/v1beta1",
 						"kind":       "MachineAutoscaler",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name":      "-infra-aarch64-us-east-1a",
 							"namespace": "openshift-machine-api",
 						},
-						"spec": map[string]interface{}{
+						"spec": map[string]any{
 							"minReplicas": 0,
-							"scaleTargetRef": map[string]interface{}{
+							"scaleTargetRef": map[string]any{
 								"apiVersion": "machine.openshift.io/v1beta1",
 								"kind":       "MachineSet",
 								"name":       "-infra-aarch64-us-east-1a",
@@ -487,52 +485,52 @@ func TestGenerateManifests(t *testing.T) {
 					},
 				},
 				"infra-amd64.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "machine.openshift.io/v1beta1",
 						"kind":       "MachineSet",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name":      "-infra-amd64-us-east-1a",
 							"namespace": "openshift-machine-api",
-							"labels": map[string]interface{}{
+							"labels": map[string]any{
 								"machine.openshift.io/cluster-api-cluster": "",
 							},
 						},
-						"spec": map[string]interface{}{
-							"selector": map[string]interface{}{
-								"matchLabels": map[string]interface{}{
+						"spec": map[string]any{
+							"selector": map[string]any{
+								"matchLabels": map[string]any{
 									"machine.openshift.io/cluster-api-cluster":    "",
 									"machine.openshift.io/cluster-api-machineset": "-infra-amd64-us-east-1a",
 								},
 							},
-							"template": map[string]interface{}{
-								"spec": map[string]interface{}{
-									"metadata": map[string]interface{}{
-										"labels": map[string]interface{}{
+							"template": map[string]any{
+								"spec": map[string]any{
+									"metadata": map[string]any{
+										"labels": map[string]any{
 											"node-role.kubernetes.io/infra": "",
 											"node-role.kubernetes.io":       "infra",
 										},
 									},
-									"providerSpec": map[string]interface{}{
-										"value": map[string]interface{}{
-											"ami": map[string]interface{}{
+									"providerSpec": map[string]any{
+										"value": map[string]any{
+											"ami": map[string]any{
 												"id": "ami-x8664",
 											},
 											"kind": "AWSMachineProviderConfig",
-											"metadata": map[string]interface{}{
+											"metadata": map[string]any{
 												"creationTimestamp": nil,
 											},
-											"userDataSecret": map[string]interface{}{
+											"userDataSecret": map[string]any{
 												"name": "worker-user-data",
 											},
-											"credentialsSecret": map[string]interface{}{
+											"credentialsSecret": map[string]any{
 												"name": "aws-cloud-credentials",
 											},
-											"securityGroups": []interface{}{
-												map[string]interface{}{
-													"filters": []interface{}{
-														map[string]interface{}{
+											"securityGroups": []any{
+												map[string]any{
+													"filters": []any{
+														map[string]any{
 															"name": "tag:Name",
-															"values": []interface{}{
+															"values": []any{
 																"test-sg",
 															},
 														},
@@ -540,10 +538,10 @@ func TestGenerateManifests(t *testing.T) {
 												},
 											},
 											"apiVersion": "machine.openshift.io/v1beta1",
-											"blockDevices": []interface{}{
-												map[string]interface{}{
-													"ebs": map[string]interface{}{
-														"kmsKey": map[string]interface{}{
+											"blockDevices": []any{
+												map[string]any{
+													"ebs": map[string]any{
+														"kmsKey": map[string]any{
 															"arn": "",
 														},
 														"volumeSize": 120,
@@ -554,36 +552,36 @@ func TestGenerateManifests(t *testing.T) {
 												},
 											},
 											"deviceIndex": 0,
-											"iamInstanceProfile": map[string]interface{}{
+											"iamInstanceProfile": map[string]any{
 												"id": "-worker-profile",
 											},
-											"metadataServiceOptions": map[string]interface{}{},
-											"placement": map[string]interface{}{
+											"metadataServiceOptions": map[string]any{},
+											"placement": map[string]any{
 												"availabilityZone": "us-east-1a",
 												"region":           "us-east-1",
 											},
-											"subnet": map[string]interface{}{
+											"subnet": map[string]any{
 												"id": "subnet-12345",
 											},
 											"instanceType": ec2types.InstanceType("m6a.4xlarge"),
 											"publicIp":     true,
-											"tags": []interface{}{
-												map[string]interface{}{
+											"tags": []any{
+												map[string]any{
 													"name":  "kubernetes.io/cluster/",
 													"value": "owned",
 												},
 											},
 										},
 									},
-									"taints": []interface{}{
-										map[string]interface{}{
+									"taints": []any{
+										map[string]any{
 											"effect": "NoSchedule",
 											"key":    "node-role.kubernetes.io/infra",
 										},
 									},
 								},
-								"metadata": map[string]interface{}{
-									"labels": map[string]interface{}{
+								"metadata": map[string]any{
+									"labels": map[string]any{
 										"machine.openshift.io/cluster-api-cluster":      "",
 										"machine.openshift.io/cluster-api-machine-role": "infra",
 										"machine.openshift.io/cluster-api-machine-type": "infra",
@@ -593,15 +591,15 @@ func TestGenerateManifests(t *testing.T) {
 							},
 						},
 					},
-					map[string]interface{}{
-						"metadata": map[string]interface{}{
+					map[string]any{
+						"metadata": map[string]any{
 							"name":      "-infra-amd64-us-east-1a",
 							"namespace": "openshift-machine-api",
 						},
-						"spec": map[string]interface{}{
+						"spec": map[string]any{
 							"maxReplicas": 5,
 							"minReplicas": 0,
-							"scaleTargetRef": map[string]interface{}{
+							"scaleTargetRef": map[string]any{
 								"apiVersion": "machine.openshift.io/v1beta1",
 								"kind":       "MachineSet",
 								"name":       "-infra-amd64-us-east-1a",
@@ -612,59 +610,59 @@ func TestGenerateManifests(t *testing.T) {
 					},
 				},
 				"worker-aarch64.yaml": {
-					map[string]interface{}{
-						"spec": map[string]interface{}{
-							"selector": map[string]interface{}{
-								"matchLabels": map[string]interface{}{
+					map[string]any{
+						"spec": map[string]any{
+							"selector": map[string]any{
+								"matchLabels": map[string]any{
 									"machine.openshift.io/cluster-api-machineset": "-worker-aarch64-us-east-1a",
 									"machine.openshift.io/cluster-api-cluster":    "",
 								},
 							},
-							"template": map[string]interface{}{
-								"metadata": map[string]interface{}{
-									"labels": map[string]interface{}{
+							"template": map[string]any{
+								"metadata": map[string]any{
+									"labels": map[string]any{
 										"machine.openshift.io/cluster-api-cluster":      "",
 										"machine.openshift.io/cluster-api-machine-role": "worker",
 										"machine.openshift.io/cluster-api-machine-type": "worker",
 										"machine.openshift.io/cluster-api-machineset":   "-worker-aarch64-us-east-1a",
 									},
 								},
-								"spec": map[string]interface{}{
-									"metadata": map[string]interface{}{
-										"labels": map[string]interface{}{
+								"spec": map[string]any{
+									"metadata": map[string]any{
+										"labels": map[string]any{
 											"node-role.kubernetes.io/worker": "",
 											"node-role.kubernetes.io":        "worker",
 										},
 									},
-									"providerSpec": map[string]interface{}{
-										"value": map[string]interface{}{
-											"ami": map[string]interface{}{
+									"providerSpec": map[string]any{
+										"value": map[string]any{
+											"ami": map[string]any{
 												"id": "ami-aarch64",
 											},
 											"apiVersion": "machine.openshift.io/v1beta1",
-											"credentialsSecret": map[string]interface{}{
+											"credentialsSecret": map[string]any{
 												"name": "aws-cloud-credentials",
 											},
 											"instanceType": ec2types.InstanceType("m6g.4xlarge"),
-											"placement": map[string]interface{}{
+											"placement": map[string]any{
 												"availabilityZone": "us-east-1a",
 												"region":           "us-east-1",
 											},
-											"tags": []interface{}{
-												map[string]interface{}{
+											"tags": []any{
+												map[string]any{
 													"name":  "kubernetes.io/cluster/",
 													"value": "owned",
 												},
 											},
 											"kind": "AWSMachineProviderConfig",
-											"metadata": map[string]interface{}{
+											"metadata": map[string]any{
 												"creationTimestamp": nil,
 											},
-											"securityGroups": []interface{}{
-												map[string]interface{}{
-													"filters": []interface{}{
-														map[string]interface{}{
-															"values": []interface{}{
+											"securityGroups": []any{
+												map[string]any{
+													"filters": []any{
+														map[string]any{
+															"values": []any{
 																"test-sg",
 															},
 															"name": "tag:Name",
@@ -673,14 +671,14 @@ func TestGenerateManifests(t *testing.T) {
 												},
 											},
 											"deviceIndex":            0,
-											"metadataServiceOptions": map[string]interface{}{},
+											"metadataServiceOptions": map[string]any{},
 											"publicIp":               true,
-											"blockDevices": []interface{}{
-												map[string]interface{}{
-													"ebs": map[string]interface{}{
+											"blockDevices": []any{
+												map[string]any{
+													"ebs": map[string]any{
 														"encrypted": true,
 														"iops":      0,
-														"kmsKey": map[string]interface{}{
+														"kmsKey": map[string]any{
 															"arn": "",
 														},
 														"volumeSize": 120,
@@ -688,13 +686,13 @@ func TestGenerateManifests(t *testing.T) {
 													},
 												},
 											},
-											"iamInstanceProfile": map[string]interface{}{
+											"iamInstanceProfile": map[string]any{
 												"id": "-worker-profile",
 											},
-											"subnet": map[string]interface{}{
+											"subnet": map[string]any{
 												"id": "subnet-12345",
 											},
-											"userDataSecret": map[string]interface{}{
+											"userDataSecret": map[string]any{
 												"name": "worker-user-data",
 											},
 										},
@@ -704,25 +702,25 @@ func TestGenerateManifests(t *testing.T) {
 						},
 						"apiVersion": "machine.openshift.io/v1beta1",
 						"kind":       "MachineSet",
-						"metadata": map[string]interface{}{
-							"labels": map[string]interface{}{
+						"metadata": map[string]any{
+							"labels": map[string]any{
 								"machine.openshift.io/cluster-api-cluster": "",
 							},
 							"name":      "-worker-aarch64-us-east-1a",
 							"namespace": "openshift-machine-api",
 						},
 					},
-					map[string]interface{}{
+					map[string]any{
 						"apiVersion": "autoscaling.openshift.io/v1beta1",
 						"kind":       "MachineAutoscaler",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name":      "-worker-aarch64-us-east-1a",
 							"namespace": "openshift-machine-api",
 						},
-						"spec": map[string]interface{}{
+						"spec": map[string]any{
 							"maxReplicas": 5,
 							"minReplicas": 0,
-							"scaleTargetRef": map[string]interface{}{
+							"scaleTargetRef": map[string]any{
 								"apiVersion": "machine.openshift.io/v1beta1",
 								"kind":       "MachineSet",
 								"name":       "-worker-aarch64-us-east-1a",
@@ -731,53 +729,53 @@ func TestGenerateManifests(t *testing.T) {
 					},
 				},
 				"worker-amd64.yaml": {
-					map[string]interface{}{
+					map[string]any{
 						"kind": "MachineSet",
-						"metadata": map[string]interface{}{
-							"labels": map[string]interface{}{
+						"metadata": map[string]any{
+							"labels": map[string]any{
 								"machine.openshift.io/cluster-api-cluster": "",
 							},
 							"name":      "-worker-amd64-us-east-1a",
 							"namespace": "openshift-machine-api",
 						},
-						"spec": map[string]interface{}{
-							"selector": map[string]interface{}{
-								"matchLabels": map[string]interface{}{
+						"spec": map[string]any{
+							"selector": map[string]any{
+								"matchLabels": map[string]any{
 									"machine.openshift.io/cluster-api-cluster":    "",
 									"machine.openshift.io/cluster-api-machineset": "-worker-amd64-us-east-1a",
 								},
 							},
-							"template": map[string]interface{}{
-								"metadata": map[string]interface{}{
-									"labels": map[string]interface{}{
+							"template": map[string]any{
+								"metadata": map[string]any{
+									"labels": map[string]any{
 										"machine.openshift.io/cluster-api-machine-type": "worker",
 										"machine.openshift.io/cluster-api-machineset":   "-worker-amd64-us-east-1a",
 										"machine.openshift.io/cluster-api-cluster":      "",
 										"machine.openshift.io/cluster-api-machine-role": "worker",
 									},
 								},
-								"spec": map[string]interface{}{
-									"metadata": map[string]interface{}{
-										"labels": map[string]interface{}{
+								"spec": map[string]any{
+									"metadata": map[string]any{
+										"labels": map[string]any{
 											"node-role.kubernetes.io":        "worker",
 											"node-role.kubernetes.io/worker": "",
 										},
 									},
-									"providerSpec": map[string]interface{}{
-										"value": map[string]interface{}{
+									"providerSpec": map[string]any{
+										"value": map[string]any{
 											"publicIp": true,
-											"tags": []interface{}{
-												map[string]interface{}{
+											"tags": []any{
+												map[string]any{
 													"name":  "kubernetes.io/cluster/",
 													"value": "owned",
 												},
 											},
-											"blockDevices": []interface{}{
-												map[string]interface{}{
-													"ebs": map[string]interface{}{
+											"blockDevices": []any{
+												map[string]any{
+													"ebs": map[string]any{
 														"encrypted": true,
 														"iops":      0,
-														"kmsKey": map[string]interface{}{
+														"kmsKey": map[string]any{
 															"arn": "",
 														},
 														"volumeSize": 120,
@@ -786,42 +784,42 @@ func TestGenerateManifests(t *testing.T) {
 												},
 											},
 											"deviceIndex": 0,
-											"securityGroups": []interface{}{
-												map[string]interface{}{
-													"filters": []interface{}{
-														map[string]interface{}{
+											"securityGroups": []any{
+												map[string]any{
+													"filters": []any{
+														map[string]any{
 															"name": "tag:Name",
-															"values": []interface{}{
+															"values": []any{
 																"test-sg",
 															},
 														},
 													},
 												},
 											},
-											"subnet": map[string]interface{}{
+											"subnet": map[string]any{
 												"id": "subnet-12345",
 											},
-											"ami": map[string]interface{}{
+											"ami": map[string]any{
 												"id": "ami-x8664",
 											},
-											"credentialsSecret": map[string]interface{}{
+											"credentialsSecret": map[string]any{
 												"name": "aws-cloud-credentials",
 											},
 											"instanceType":           ec2types.InstanceType("m6a.4xlarge"),
-											"metadataServiceOptions": map[string]interface{}{},
-											"placement": map[string]interface{}{
+											"metadataServiceOptions": map[string]any{},
+											"placement": map[string]any{
 												"availabilityZone": "us-east-1a",
 												"region":           "us-east-1",
 											},
-											"userDataSecret": map[string]interface{}{
+											"userDataSecret": map[string]any{
 												"name": "worker-user-data",
 											},
 											"apiVersion": "machine.openshift.io/v1beta1",
-											"iamInstanceProfile": map[string]interface{}{
+											"iamInstanceProfile": map[string]any{
 												"id": "-worker-profile",
 											},
 											"kind": "AWSMachineProviderConfig",
-											"metadata": map[string]interface{}{
+											"metadata": map[string]any{
 												"creationTimestamp": nil,
 											},
 										},
@@ -831,11 +829,11 @@ func TestGenerateManifests(t *testing.T) {
 						},
 						"apiVersion": "machine.openshift.io/v1beta1",
 					},
-					map[string]interface{}{
-						"spec": map[string]interface{}{
+					map[string]any{
+						"spec": map[string]any{
 							"maxReplicas": 5,
 							"minReplicas": 0,
-							"scaleTargetRef": map[string]interface{}{
+							"scaleTargetRef": map[string]any{
 								"name":       "-worker-amd64-us-east-1a",
 								"apiVersion": "machine.openshift.io/v1beta1",
 								"kind":       "MachineSet",
@@ -843,7 +841,7 @@ func TestGenerateManifests(t *testing.T) {
 						},
 						"apiVersion": "autoscaling.openshift.io/v1beta1",
 						"kind":       "MachineAutoscaler",
-						"metadata": map[string]interface{}{
+						"metadata": map[string]any{
 							"name":      "-worker-amd64-us-east-1a",
 							"namespace": "openshift-machine-api",
 						},

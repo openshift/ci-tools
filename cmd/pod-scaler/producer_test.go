@@ -339,7 +339,7 @@ func TestDivideRange(t *testing.T) {
 			if diff := cmp.Diff(actual, testCase.expected); diff != "" {
 				t.Errorf("%s: got incorrect ranges: %v", testCase.name, diff)
 			}
-			seen := map[time.Time]interface{}{}
+			seen := map[time.Time]any{}
 			for i, item := range actual {
 				if item.End.Sub(item.Start) == 0 {
 					t.Errorf("%s: divided[%d]: got a 0-length range from %s to %s", testCase.name, i, item.Start.String(), item.End.String())

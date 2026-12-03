@@ -324,7 +324,7 @@ func coalesce(input []TimeRange) []TimeRange {
 }
 
 func coalesceOnce(input []TimeRange) []TimeRange {
-	for i := 0; i < len(input); i++ {
+	for i := range input {
 		for j := i; j < len(input); j++ {
 			var coalesced *TimeRange
 			if input[i].End.Equal(input[j].Start) {

@@ -619,7 +619,7 @@ func (s *server) prepareCandidate(repoClient git.RepoClient, pullRequest *github
 	var rebased bool
 	var rebaseErr error
 	totalAttempts := 4
-	for i := 0; i < totalAttempts; i++ {
+	for i := range totalAttempts {
 		rebased, rebaseErr = repoClient.MergeWithStrategy(prHead, "rebase")
 		if rebased && rebaseErr == nil {
 			break

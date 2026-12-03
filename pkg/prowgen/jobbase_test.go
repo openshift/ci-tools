@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"k8s.io/utils/pointer"
-	"k8s.io/utils/ptr"
 	prowv1 "sigs.k8s.io/prow/pkg/apis/prowjobs/v1"
 	v1 "sigs.k8s.io/prow/pkg/apis/prowjobs/v1"
 
@@ -410,7 +409,7 @@ func TestNewProwJobBaseBuilderForTest(t *testing.T) {
 		{
 			name: "multi-stage test with CSI enabled via ci-operator config",
 			cfg: &ciop.ReleaseBuildConfiguration{
-				Prowgen: &ciop.ProwgenOverrides{EnableSecretsStoreCSIDriver: ptr.To(true)},
+				Prowgen: &ciop.ProwgenOverrides{EnableSecretsStoreCSIDriver: new(true)},
 			},
 			test: ciop.TestStepConfiguration{
 				As: "simple",
@@ -423,7 +422,7 @@ func TestNewProwJobBaseBuilderForTest(t *testing.T) {
 		{
 			name: "multi-stage test with CSI disabled via ci-operator config",
 			cfg: &ciop.ReleaseBuildConfiguration{
-				Prowgen: &ciop.ProwgenOverrides{EnableSecretsStoreCSIDriver: ptr.To(false)},
+				Prowgen: &ciop.ProwgenOverrides{EnableSecretsStoreCSIDriver: new(false)},
 			},
 			test: ciop.TestStepConfiguration{
 				As: "simple",

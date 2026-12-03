@@ -10,7 +10,8 @@ import (
 )
 
 func htmlForJobRuns(ctx context.Context, finishedJobsToAggregate, unfinishedJobsToAggregate []jobrunaggregatorapi.JobRunInfo, jobSummaryInfo string) string {
-	html := fmt.Sprintf(`<!DOCTYPE html>
+	var html strings.Builder
+	html.WriteString(fmt.Sprintf(`<!DOCTYPE html>
 <html>
 <head>
 <title>
@@ -32,42 +33,42 @@ body {
 }
 </style>
 </head>
-<body>`, jobSummaryInfo)
+<body>`, jobSummaryInfo))
 
 	if len(unfinishedJobsToAggregate) > 0 {
-		html += fmt.Sprintf(`
+		html.WriteString(fmt.Sprintf(`
 <h2>Unfinished Jobs %s</h2>
 <ol>
-`, jobSummaryInfo)
+`, jobSummaryInfo))
 		for _, job := range unfinishedJobsToAggregate {
-			html += `<li>`
-			html += fmt.Sprintf(`<a target="_blank" href="%s">%s/%s</a>`, job.GetHumanURL(), job.GetJobName(), job.GetJobRunID())
+			html.WriteString(`<li>`)
+			html.WriteString(fmt.Sprintf(`<a target="_blank" href="%s">%s/%s</a>`, job.GetHumanURL(), job.GetJobName(), job.GetJobRunID()))
 			prowJob, err := job.GetProwJob(ctx)
 			if err != nil {
-				html += fmt.Sprintf(" unable to get prowjob: %v\n", err)
+				html.WriteString(fmt.Sprintf(" unable to get prowjob: %v\n", err))
 			}
 			if prowJob != nil {
-				html += fmt.Sprintf("%v did not finish since %v\n", prowJob.Spec.Cluster, prowJob.CreationTimestamp)
+				html.WriteString(fmt.Sprintf("%v did not finish since %v\n", prowJob.Spec.Cluster, prowJob.CreationTimestamp))
 			}
-			html += "</li>\n"
+			html.WriteString("</li>\n")
 		}
-		html += `
+		html.WriteString(`
 </ol>
 <br/>
-`
+`)
 	}
 
 	if len(finishedJobsToAggregate) > 0 {
-		html += fmt.Sprintf(`
+		html.WriteString(fmt.Sprintf(`
 <h2>Finished Jobs %s</h2>
 <ol>
-`, jobSummaryInfo)
+`, jobSummaryInfo))
 		for _, job := range finishedJobsToAggregate {
-			html += `<li>`
-			html += fmt.Sprintf(`<a target="_blank" href="%s">%s/%s</a>`, job.GetHumanURL(), job.GetJobName(), job.GetJobRunID())
+			html.WriteString(`<li>`)
+			html.WriteString(fmt.Sprintf(`<a target="_blank" href="%s">%s/%s</a>`, job.GetHumanURL(), job.GetJobName(), job.GetJobRunID()))
 			prowJob, err := job.GetProwJob(ctx)
 			if err != nil {
-				html += fmt.Sprintf(" unable to get prowjob: %v\n", err)
+				html.WriteString(fmt.Sprintf(" unable to get prowjob: %v\n", err))
 			}
 			if prowJob != nil {
 				duration := 0 * time.Second
@@ -78,19 +79,19 @@ body {
 				// so we can visually ascertain relative job time.
 				scaleSeconds := int(duration.Seconds() / 1000.0)
 				stars := strings.Repeat("*", scaleSeconds)
-				html += fmt.Sprintf(" %v %v after %v %v\n", prowJob.Spec.Cluster, prowJob.Status.State, duration, stars)
+				html.WriteString(fmt.Sprintf(" %v %v after %v %v\n", prowJob.Spec.Cluster, prowJob.Status.State, duration, stars))
 			}
-			html += "</li>\n"
+			html.WriteString("</li>\n")
 		}
-		html += `
+		html.WriteString(`
 </ol>
 <br/>
-`
+`)
 	}
 
-	html += `
+	html.WriteString(`
 </body>
-</html>`
+</html>`)
 
-	return html
+	return html.String()
 }

@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/openshift/ci-tools/pkg/api"
@@ -264,23 +265,15 @@ func TestHasCycles(t *testing.T) {
 
 func combineChains(map1, map2 ChainByName) ChainByName {
 	newMap := make(ChainByName)
-	for k, v := range map1 {
-		newMap[k] = v
-	}
-	for k, v := range map2 {
-		newMap[k] = v
-	}
+	maps.Copy(newMap, map1)
+	maps.Copy(newMap, map2)
 	return newMap
 }
 
 func combineWorkflows(map1, map2 map[string]api.MultiStageTestConfiguration) map[string]api.MultiStageTestConfiguration {
 	newMap := make(map[string]api.MultiStageTestConfiguration)
-	for k, v := range map1 {
-		newMap[k] = v
-	}
-	for k, v := range map2 {
-		newMap[k] = v
-	}
+	maps.Copy(newMap, map1)
+	maps.Copy(newMap, map2)
 	return newMap
 }
 

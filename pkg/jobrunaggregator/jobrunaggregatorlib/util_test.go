@@ -324,7 +324,7 @@ func TestNewProwJobInformer(t *testing.T) {
 			for {
 				select {
 				case event := <-watchEvents:
-					if err := json.NewEncoder(w).Encode(map[string]interface{}{"type": event.Type, "object": event.Object}); err != nil {
+					if err := json.NewEncoder(w).Encode(map[string]any{"type": event.Type, "object": event.Object}); err != nil {
 						return
 					}
 					flusher.Flush()

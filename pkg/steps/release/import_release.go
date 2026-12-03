@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/blang/semver"
@@ -178,9 +179,7 @@ oc create configmap release-%s --from-file=%s.yaml=${ARTIFACT_DIR}/%s
 	resources := s.resources
 	if _, ok := resources[podConfig.As]; !ok {
 		copied := make(api.ResourceConfiguration)
-		for k, v := range resources {
-			copied[k] = v
-		}
+		maps.Copy(copied, resources)
 		// max cpu observed at 0.1 core, most memory ~ 420M
 		copied[podConfig.As] = api.ResourceRequirements{Requests: api.ResourceList{"cpu": "50m", "memory": "400Mi"}}
 		resources = copied

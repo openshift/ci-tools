@@ -20,7 +20,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/diff"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/wait"
-	"k8s.io/utils/ptr"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakectrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -77,8 +76,8 @@ func TestRun(t *testing.T) {
 				MultiStageTestConfigurationLiteral: &api.MultiStageTestConfigurationLiteral{
 					Pre:                []api.LiteralTestStep{{As: "pre0"}, {As: "pre1"}},
 					Test:               []api.LiteralTestStep{{As: "test0"}, {As: "test1"}},
-					Post:               []api.LiteralTestStep{{As: "post0"}, {As: "post1", OptionalOnSuccess: ptr.To(true)}},
-					AllowSkipOnSuccess: ptr.To(true),
+					Post:               []api.LiteralTestStep{{As: "post0"}, {As: "post1", OptionalOnSuccess: new(true)}},
+					AllowSkipOnSuccess: new(true),
 				},
 			},
 			wantPodNames: []string{
@@ -88,7 +87,7 @@ func TestRun(t *testing.T) {
 			},
 			wantConfigMaps: []corev1.ConfigMap{{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-commands", Namespace: "ns", ResourceVersion: "1"},
-				Immutable:  ptr.To(true),
+				Immutable:  new(true),
 				Data:       map[string]string{"post0": "", "post1": "", "pre0": "", "pre1": "", "test0": "", "test1": ""},
 			}},
 			wantSecrets: []v1.Secret{{
@@ -108,8 +107,8 @@ func TestRun(t *testing.T) {
 				MultiStageTestConfigurationLiteral: &api.MultiStageTestConfigurationLiteral{
 					Pre:                []api.LiteralTestStep{{As: "pre0"}, {As: "pre1"}},
 					Test:               []api.LiteralTestStep{{As: "test0"}, {As: "test1"}},
-					Post:               []api.LiteralTestStep{{As: "post0"}, {As: "post1", OptionalOnSuccess: ptr.To(true)}},
-					AllowSkipOnSuccess: ptr.To(true),
+					Post:               []api.LiteralTestStep{{As: "post0"}, {As: "post1", OptionalOnSuccess: new(true)}},
+					AllowSkipOnSuccess: new(true),
 				},
 			},
 			wantPodNames: []string{
@@ -118,7 +117,7 @@ func TestRun(t *testing.T) {
 			},
 			wantConfigMaps: []corev1.ConfigMap{{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-commands", Namespace: "ns", ResourceVersion: "1"},
-				Immutable:  ptr.To(true),
+				Immutable:  new(true),
 				Data:       map[string]string{"post0": "", "post1": "", "pre0": "", "pre1": "", "test0": "", "test1": ""},
 			}},
 			wantSecrets: []v1.Secret{{
@@ -144,8 +143,8 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 				MultiStageTestConfigurationLiteral: &api.MultiStageTestConfigurationLiteral{
 					Pre:                []api.LiteralTestStep{{As: "pre0"}, {As: "pre1"}},
 					Test:               []api.LiteralTestStep{{As: "test0"}, {As: "test1"}},
-					Post:               []api.LiteralTestStep{{As: "post0"}, {As: "post1", OptionalOnSuccess: ptr.To(true)}},
-					AllowSkipOnSuccess: ptr.To(true),
+					Post:               []api.LiteralTestStep{{As: "post0"}, {As: "post1", OptionalOnSuccess: new(true)}},
+					AllowSkipOnSuccess: new(true),
 				},
 			},
 			wantPodNames: []string{
@@ -155,7 +154,7 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 			},
 			wantConfigMaps: []corev1.ConfigMap{{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-commands", Namespace: "ns", ResourceVersion: "1"},
-				Immutable:  ptr.To(true),
+				Immutable:  new(true),
 				Data:       map[string]string{"post0": "", "post1": "", "pre0": "", "pre1": "", "test0": "", "test1": ""},
 			}},
 			wantSecrets: []v1.Secret{{
@@ -181,8 +180,8 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 				MultiStageTestConfigurationLiteral: &api.MultiStageTestConfigurationLiteral{
 					Pre:                []api.LiteralTestStep{{As: "pre0"}, {As: "pre1"}},
 					Test:               []api.LiteralTestStep{{As: "test0"}, {As: "test1"}},
-					Post:               []api.LiteralTestStep{{As: "post0"}, {As: "post1", OptionalOnSuccess: ptr.To(true)}},
-					AllowSkipOnSuccess: ptr.To(true),
+					Post:               []api.LiteralTestStep{{As: "post0"}, {As: "post1", OptionalOnSuccess: new(true)}},
+					AllowSkipOnSuccess: new(true),
 				},
 			},
 			wantPodNames: []string{
@@ -192,7 +191,7 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 			},
 			wantConfigMaps: []corev1.ConfigMap{{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-commands", Namespace: "ns", ResourceVersion: "1"},
-				Immutable:  ptr.To(true),
+				Immutable:  new(true),
 				Data:       map[string]string{"post0": "", "post1": "", "pre0": "", "pre1": "", "test0": "", "test1": ""},
 			}},
 			wantSecrets: []v1.Secret{{
@@ -218,9 +217,9 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 				MultiStageTestConfigurationLiteral: &api.MultiStageTestConfigurationLiteral{
 					Pre:                []api.LiteralTestStep{{As: "pre0"}, {As: "pre1"}},
 					Test:               []api.LiteralTestStep{{As: "test0"}, {As: "test1"}},
-					Post:               []api.LiteralTestStep{{As: "post0"}, {As: "post1", OptionalOnSuccess: ptr.To(true)}},
+					Post:               []api.LiteralTestStep{{As: "post0"}, {As: "post1", OptionalOnSuccess: new(true)}},
 					Observers:          []api.Observer{{Name: "obsrv0"}},
-					AllowSkipOnSuccess: ptr.To(true),
+					AllowSkipOnSuccess: new(true),
 				},
 			},
 			wantPodNames: []string{
@@ -230,7 +229,7 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 			},
 			wantConfigMaps: []corev1.ConfigMap{{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-commands", Namespace: "ns", ResourceVersion: "1"},
-				Immutable:  ptr.To(true),
+				Immutable:  new(true),
 				Data:       map[string]string{"post0": "", "post1": "", "pre0": "", "pre1": "", "test0": "", "test1": ""},
 			}},
 			wantSecrets: []v1.Secret{{
@@ -257,11 +256,11 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 				{
 					ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "lease-proxy", ResourceVersion: "1"},
 					Data:       map[string]string{"foo": "bar"},
-					Immutable:  ptr.To(true),
+					Immutable:  new(true),
 				},
 				{
 					ObjectMeta: metav1.ObjectMeta{Name: "test-commands", Namespace: "ns", ResourceVersion: "1"},
-					Immutable:  ptr.To(true),
+					Immutable:  new(true),
 				},
 			},
 			wantSecrets: []v1.Secret{{
@@ -294,11 +293,11 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 				{
 					ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "lease-proxy", ResourceVersion: "1"},
 					Data:       map[string]string{"super": "duper"},
-					Immutable:  ptr.To(true),
+					Immutable:  new(true),
 				},
 				{
 					ObjectMeta: metav1.ObjectMeta{Name: "test-commands", Namespace: "ns", ResourceVersion: "1"},
-					Immutable:  ptr.To(true),
+					Immutable:  new(true),
 				},
 			},
 			wantSecrets: []v1.Secret{{
@@ -342,11 +341,11 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 				{
 					ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "lease-proxy", ResourceVersion: "1"},
 					Data:       map[string]string{"super": "duper"},
-					Immutable:  ptr.To(true),
+					Immutable:  new(true),
 				},
 				{
 					ObjectMeta: metav1.ObjectMeta{Name: "test-commands", Namespace: "ns", ResourceVersion: "1"},
-					Immutable:  ptr.To(true),
+					Immutable:  new(true),
 				},
 			},
 			wantSecrets: []v1.Secret{{
@@ -392,11 +391,11 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 				{
 					ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "lease-proxy", ResourceVersion: "1"},
 					Data:       map[string]string{"super": "duper"},
-					Immutable:  ptr.To(true),
+					Immutable:  new(true),
 				},
 				{
 					ObjectMeta: metav1.ObjectMeta{Name: "test-commands", Namespace: "ns", ResourceVersion: "1"},
-					Immutable:  ptr.To(true),
+					Immutable:  new(true),
 				},
 			},
 			wantSecrets: []v1.Secret{{
@@ -442,7 +441,7 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 				},
 				{
 					ObjectMeta: metav1.ObjectMeta{Name: "test-commands", Namespace: "ns", ResourceVersion: "1"},
-					Immutable:  ptr.To(true),
+					Immutable:  new(true),
 				},
 			},
 			wantSecrets: []v1.Secret{{
@@ -465,7 +464,7 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 				tc.objects = append(tc.objects, scriptConfigMap.DeepCopy())
 				tc.wantConfigMaps = append(tc.wantConfigMaps, scriptConfigMap, corev1.ConfigMap{
 					ObjectMeta: metav1.ObjectMeta{Namespace: jobSpec.Namespace(), Name: api.LeaseProxyConfigMapName, ResourceVersion: "1"},
-					Immutable:  ptr.To(true),
+					Immutable:  new(true),
 				})
 			}
 			if tc.testConfig == nil {

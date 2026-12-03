@@ -104,8 +104,8 @@ func determineJobSkips(now time.Time) ([]jobSkip, error) {
 		key := envVarParts[0]
 		rawRegex := envVarParts[1]
 
-		if strings.HasPrefix(key, regexPrefix) {
-			index := strings.TrimPrefix(key, regexPrefix)
+		if after, ok := strings.CutPrefix(key, regexPrefix); ok {
+			index := after
 			expireEnvVar := os.Getenv(fmt.Sprintf("%s%s", expirationPrefix, index))
 			if expireEnvVar == "" {
 				// If there is no matching expiration, it should always result in an active skip

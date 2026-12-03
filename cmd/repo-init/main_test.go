@@ -193,10 +193,6 @@ func TestEditPluginConfig(t *testing.T) {
 	}
 }
 
-func strP(str string) *string {
-	return &str
-}
-
 func TestGenerateCIOperatorConfig(t *testing.T) {
 	var testCases = []struct {
 		name         string
@@ -239,7 +235,7 @@ func TestGenerateCIOperatorConfig(t *testing.T) {
 					},
 					BinaryBuildCommands:     "make",
 					TestBinaryBuildCommands: "make tests",
-					CanonicalGoRepository:   strP("sometimes.com"),
+					CanonicalGoRepository:   new("sometimes.com"),
 					Tests:                   []api.TestStepConfiguration{},
 					Resources: map[string]api.ResourceRequirements{"*": {
 						Limits:   map[string]string{"memory": "4Gi"},
@@ -308,7 +304,7 @@ func TestGenerateCIOperatorConfig(t *testing.T) {
 							},
 						},
 					},
-					CanonicalGoRepository: strP("sometimes.com"),
+					CanonicalGoRepository: new("sometimes.com"),
 					Tests:                 []api.TestStepConfiguration{},
 					Resources: map[string]api.ResourceRequirements{"*": {
 						Limits:   map[string]string{"memory": "4Gi"},
@@ -378,11 +374,11 @@ func TestGenerateCIOperatorConfig(t *testing.T) {
 							},
 						},
 					},
-					CanonicalGoRepository: strP("sometimes.com"),
+					CanonicalGoRepository: new("sometimes.com"),
 					Tests: []api.TestStepConfiguration{{
 						As: "e2e-aws",
 						MultiStageTestConfiguration: &api.MultiStageTestConfiguration{
-							Workflow:       strP("openshift-e2e-aws"),
+							Workflow:       new("openshift-e2e-aws"),
 							ClusterProfile: "aws",
 						},
 					}},
@@ -445,7 +441,7 @@ func TestGenerateCIOperatorConfig(t *testing.T) {
 							},
 						},
 					},
-					CanonicalGoRepository: strP("sometimes.com"),
+					CanonicalGoRepository: new("sometimes.com"),
 					Tests:                 []api.TestStepConfiguration{},
 					Resources: map[string]api.ResourceRequirements{"*": {
 						Limits:   map[string]string{"memory": "4Gi"},
@@ -500,7 +496,7 @@ func TestGenerateCIOperatorConfig(t *testing.T) {
 							},
 						},
 					},
-					CanonicalGoRepository: strP("sometimes.com"),
+					CanonicalGoRepository: new("sometimes.com"),
 					Tests: []api.TestStepConfiguration{
 						{
 							As:       "unit",
@@ -519,7 +515,7 @@ func TestGenerateCIOperatorConfig(t *testing.T) {
 						{
 							As: "operator-e2e",
 							MultiStageTestConfiguration: &api.MultiStageTestConfiguration{
-								Workflow:       strP("ipi-aws"),
+								Workflow:       new("ipi-aws"),
 								ClusterProfile: "aws",
 								Test: []api.TestStep{
 									{
@@ -536,7 +532,7 @@ func TestGenerateCIOperatorConfig(t *testing.T) {
 						{
 							As: "operator-e2e-gcp",
 							MultiStageTestConfiguration: &api.MultiStageTestConfiguration{
-								Workflow:       strP("ipi-gcp"),
+								Workflow:       new("ipi-gcp"),
 								ClusterProfile: "gcp",
 								Test: []api.TestStep{
 									{
@@ -611,7 +607,7 @@ func TestGenerateCIOperatorConfig(t *testing.T) {
 							},
 						},
 					},
-					CanonicalGoRepository: strP("sometimes.com"),
+					CanonicalGoRepository: new("sometimes.com"),
 					Resources: map[string]api.ResourceRequirements{"*": {
 						Limits:   map[string]string{"memory": "4Gi"},
 						Requests: map[string]string{"memory": "200Mi", "cpu": "100m"},
@@ -669,7 +665,7 @@ func TestGenerateCIOperatorConfig(t *testing.T) {
 							},
 						},
 					},
-					CanonicalGoRepository: strP("sometimes.com"),
+					CanonicalGoRepository: new("sometimes.com"),
 					Resources: map[string]api.ResourceRequirements{"*": {
 						Limits:   map[string]string{"memory": "4Gi"},
 						Requests: map[string]string{"memory": "200Mi", "cpu": "100m"},

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sirupsen/logrus"
@@ -64,12 +65,7 @@ func byFieldName(name string) secretItemFilter {
 func byParam(name, value string) secretItemFilter {
 	return secretItemFilter{
 		apply: func(si *secretgenerator.SecretItem) bool {
-			for _, v := range si.Params[name] {
-				if v == value {
-					return true
-				}
-			}
-			return false
+			return slices.Contains(si.Params[name], value)
 		},
 		explain: fmt.Sprintf("param: %s=%s", name, value),
 	}

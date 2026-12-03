@@ -35,7 +35,7 @@ type SnapshotAssignment struct {
 	Capabilities    []string  `json:"capabilities,omitempty"`
 	Demand          float64   `json:"demand"`
 	OverrideID      string    `json:"overrideID,omitempty"`
-	ValidUntil      time.Time `json:"validUntil,omitempty"`
+	ValidUntil      time.Time `json:"validUntil"`
 	Explanation     string    `json:"explanation,omitempty"`
 }
 
@@ -64,7 +64,7 @@ type Decision struct {
 	PolicyGeneration uint64    `json:"policyGeneration"`
 	PolicyDigest     string    `json:"policyDigest"`
 	OverrideID       string    `json:"overrideID,omitempty"`
-	ValidUntil       time.Time `json:"validUntil,omitempty"`
+	ValidUntil       time.Time `json:"validUntil"`
 	Explanation      string    `json:"explanation"`
 }
 
@@ -105,7 +105,7 @@ type canonicalOverride struct {
 	RevokedAt         *time.Time                         `json:"revokedAt,omitempty"`
 }
 
-func digestJSON(value interface{}) (string, error) {
+func digestJSON(value any) (string, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return "", err

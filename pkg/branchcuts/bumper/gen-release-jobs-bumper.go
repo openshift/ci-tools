@@ -326,7 +326,7 @@ func bumpTestSteps(tests []cioperatorapi.TestStep, major int) error {
 	if tests == nil {
 		return nil
 	}
-	for i := 0; i < len(tests); i++ {
+	for i := range tests {
 		multistageTest := tests[i]
 		if err := bumpTestStepEnvVars(multistageTest, major); err != nil {
 			return err

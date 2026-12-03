@@ -69,7 +69,7 @@ func equalError(t *testing.T, expected, actual error) {
 	}
 }
 
-func equal(t *testing.T, expected, actual interface{}) {
+func equal(t *testing.T, expected, actual any) {
 	if !reflect.DeepEqual(expected, actual) {
 		t.Errorf("actual differs from expected:\n%s", cmp.Diff(expected, actual))
 	}

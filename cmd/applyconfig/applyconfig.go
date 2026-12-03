@@ -213,7 +213,7 @@ var namespaceNotFound = regexp.MustCompile(`Error from server \(NotFound\):.*nam
 
 func inferMissingNamespaces(applyOutput []byte) sets.Set[string] {
 	var ret sets.Set[string]
-	for _, line := range strings.Split(string(applyOutput), "\n") {
+	for line := range strings.SplitSeq(string(applyOutput), "\n") {
 		line := strings.TrimSpace(line)
 		if matches := namespaceNotFound.FindStringSubmatch(line); len(matches) == 2 {
 			if ret == nil {
@@ -232,7 +232,7 @@ type namespaceActions struct {
 
 func extractNamespaces(applyOutput []byte) sets.Set[string] {
 	var namespaces sets.Set[string]
-	for _, line := range strings.Split(string(applyOutput), "\n") {
+	for line := range strings.SplitSeq(string(applyOutput), "\n") {
 		line := strings.TrimSpace(line)
 		if strings.HasPrefix(line, "namespace/") {
 			if namespaces == nil {

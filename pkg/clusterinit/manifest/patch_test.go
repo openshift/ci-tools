@@ -6,7 +6,7 @@ func TestShouldApply(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		p         Patch
-		manifest  map[string]interface{}
+		manifest  map[string]any
 		wantMatch bool
 	}{
 		{
@@ -14,7 +14,7 @@ func TestShouldApply(t *testing.T) {
 			p: Patch{
 				Matches: []Match{{}},
 			},
-			manifest:  map[string]interface{}{"kind": "MachineSet"},
+			manifest:  map[string]any{"kind": "MachineSet"},
 			wantMatch: true,
 		},
 		{
@@ -22,7 +22,7 @@ func TestShouldApply(t *testing.T) {
 			p: Patch{
 				Matches: []Match{{Kind: "MachineSet"}},
 			},
-			manifest:  map[string]interface{}{"kind": "MachineSet"},
+			manifest:  map[string]any{"kind": "MachineSet"},
 			wantMatch: true,
 		},
 		{
@@ -30,15 +30,15 @@ func TestShouldApply(t *testing.T) {
 			p: Patch{
 				Matches: []Match{{Kind: "MachineSet"}},
 			},
-			manifest: map[string]interface{}{"kind": "Pod"},
+			manifest: map[string]any{"kind": "Pod"},
 		},
 		{
 			name: "Match name",
 			p: Patch{
 				Matches: []Match{{Name: "foo.+"}},
 			},
-			manifest: map[string]interface{}{
-				"metadata": map[string]interface{}{"name": "foobar"},
+			manifest: map[string]any{
+				"metadata": map[string]any{"name": "foobar"},
 			},
 			wantMatch: true,
 		},
@@ -47,8 +47,8 @@ func TestShouldApply(t *testing.T) {
 			p: Patch{
 				Matches: []Match{{Name: "super.+"}},
 			},
-			manifest: map[string]interface{}{
-				"metadata": map[string]interface{}{"name": "foobar"},
+			manifest: map[string]any{
+				"metadata": map[string]any{"name": "foobar"},
 			},
 		},
 		{
@@ -56,8 +56,8 @@ func TestShouldApply(t *testing.T) {
 			p: Patch{
 				Matches: []Match{{Namespace: "foo.+"}},
 			},
-			manifest: map[string]interface{}{
-				"metadata": map[string]interface{}{"namespace": "foobar"},
+			manifest: map[string]any{
+				"metadata": map[string]any{"namespace": "foobar"},
 			},
 			wantMatch: true,
 		},
@@ -66,8 +66,8 @@ func TestShouldApply(t *testing.T) {
 			p: Patch{
 				Matches: []Match{{Namespace: "super.+"}},
 			},
-			manifest: map[string]interface{}{
-				"metadata": map[string]interface{}{"namespace": "foobar"},
+			manifest: map[string]any{
+				"metadata": map[string]any{"namespace": "foobar"},
 			},
 		},
 		{
@@ -78,8 +78,8 @@ func TestShouldApply(t *testing.T) {
 					"label2": "value2",
 				}}},
 			},
-			manifest: map[string]interface{}{
-				"metadata": map[string]interface{}{
+			manifest: map[string]any{
+				"metadata": map[string]any{
 					"labels": map[string]string{
 						"label1": "value1",
 						"label2": "value2",
@@ -95,8 +95,8 @@ func TestShouldApply(t *testing.T) {
 					"label1": "value1",
 				}}},
 			},
-			manifest: map[string]interface{}{
-				"metadata": map[string]interface{}{
+			manifest: map[string]any{
+				"metadata": map[string]any{
 					"labels": map[string]string{
 						"label1": "value1",
 						"label2": "value2",
@@ -116,8 +116,8 @@ func TestShouldApply(t *testing.T) {
 					},
 				}},
 			},
-			manifest: map[string]interface{}{
-				"metadata": map[string]interface{}{
+			manifest: map[string]any{
+				"metadata": map[string]any{
 					"name":      "foo-1-bar",
 					"namespace": "superduper-test",
 					"labels": map[string]string{
@@ -136,8 +136,8 @@ func TestShouldApply(t *testing.T) {
 					Name: "match",
 				}},
 			},
-			manifest: map[string]interface{}{
-				"metadata": map[string]interface{}{
+			manifest: map[string]any{
+				"metadata": map[string]any{
 					"name":      "a-match",
 					"namespace": "super-duper",
 				},

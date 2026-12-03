@@ -124,7 +124,7 @@ func parseAuthoritativeSkipConfig(limitTypes, limitClasses, requestTypes, reques
 
 func parseCommaSeparatedSet(raw string) sets.Set[string] {
 	out := sets.New[string]()
-	for _, part := range strings.Split(raw, ",") {
+	for part := range strings.SplitSeq(raw, ",") {
 		part = strings.TrimSpace(part)
 		if part != "" {
 			out.Insert(part)
@@ -1182,7 +1182,7 @@ func storeEscalationIndex(cache Cache, index podscaler.EscalationIndex) error {
 		return err
 	}
 	var lastErr error
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		storeErr := storeTo(cache, podscaler.EscalationsCacheName, raw)
 		if storeErr == nil {
 			return nil

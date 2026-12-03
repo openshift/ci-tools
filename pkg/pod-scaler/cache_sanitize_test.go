@@ -16,7 +16,7 @@ func TestCachedQuery_Repair(t *testing.T) {
 		fpSpike := model.Fingerprint(3)
 
 		goodInner := circonusllhist.New()
-		for i := 0; i < 20; i++ {
+		for range 20 {
 			if err := goodInner.RecordValue(1e8); err != nil {
 				t.Fatalf("RecordValue: %v", err)
 			}
@@ -24,7 +24,7 @@ func TestCachedQuery_Repair(t *testing.T) {
 		goodHist := circonusllhist.NewHistogramWithoutLookups(goodInner)
 
 		spikeInner := circonusllhist.New()
-		for i := 0; i < 20; i++ {
+		for range 20 {
 			if err := spikeInner.RecordValue(1e8); err != nil {
 				t.Fatalf("RecordValue: %v", err)
 			}
@@ -69,7 +69,7 @@ func TestCachedQuery_Repair(t *testing.T) {
 		meta := FullMetadata{Container: "idle"}
 
 		inner := circonusllhist.New()
-		for i := 0; i < 20; i++ {
+		for range 20 {
 			if err := inner.RecordValue(0); err != nil {
 				t.Fatalf("RecordValue: %v", err)
 			}
@@ -101,7 +101,7 @@ func TestCachedQuery_Repair(t *testing.T) {
 		meta := FullMetadata{Container: "test"}
 
 		inner := circonusllhist.New()
-		for i := 0; i < 20; i++ {
+		for range 20 {
 			if err := inner.RecordValue(0.5); err != nil {
 				t.Fatalf("RecordValue: %v", err)
 			}

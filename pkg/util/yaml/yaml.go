@@ -1,8 +1,8 @@
 package yaml
 
-type Marshaler func(interface{}) ([]byte, error)
+type Marshaler func(any) ([]byte, error)
 
-func MarshalMultidoc(marshaler Marshaler, objs ...interface{}) ([]byte, error) {
+func MarshalMultidoc(marshaler Marshaler, objs ...any) ([]byte, error) {
 	yamlBytes := []byte{}
 	l := len(objs) - 1
 	delim := []byte("---\n")

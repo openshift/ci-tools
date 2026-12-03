@@ -28,7 +28,7 @@ func getKuberntesAuthToken(upstreamClient *VaultClient, role string) (string, ti
 	if err != nil {
 		return "", 0, fmt.Errorf("failed to read serviceAccountToken from /var/run/secrets/kubernetes.io/serviceaccount/token: %w", err)
 	}
-	resp, err := client.Logical().Write("auth/kubernetes/login", map[string]interface{}{
+	resp, err := client.Logical().Write("auth/kubernetes/login", map[string]any{
 		"role": role,
 		"jwt":  string(serviceAccountToken),
 	})
@@ -76,7 +76,7 @@ func NewFromUserPass(addr, user, pass string) (*VaultClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := client.Logical().Write(fmt.Sprintf("auth/userpass/login/%s", user), map[string]interface{}{"password": pass})
+	resp, err := client.Logical().Write(fmt.Sprintf("auth/userpass/login/%s", user), map[string]any{"password": pass})
 	if err != nil {
 		return nil, fmt.Errorf("failed to login: %w", err)
 	}
@@ -184,10 +184,7 @@ func (v *VaultClient) ListKVRecursively(path string) ([]string, error) {
 	var wg sync.WaitGroup
 
 	for _, path := range paths {
-		path := path
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			children, err := v.ListKV(path)
 			if err != nil {
 				lock.Lock()
@@ -196,10 +193,7 @@ func (v *VaultClient) ListKVRecursively(path string) ([]string, error) {
 				return
 			}
 			for _, child := range children {
-				child := child
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					// strings.Join doesn't deal with the case of "element ends with separator"
 					if !strings.HasSuffix(path, "/") {
 						child = "/" + child
@@ -221,9 +215,9 @@ func (v *VaultClient) ListKVRecursively(path string) ([]string, error) {
 						result = append(result, child)
 						lock.Unlock()
 					}
-				}()
+				})
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -254,7 +248,7 @@ func (v *VaultClient) UpsertKV(path string, data map[string]string) error {
 	if currentData != nil && reflect.DeepEqual(currentData.Data, data) {
 		return nil
 	}
-	_, err = v.Logical().Write(InsertDataIntoPath(path), map[string]interface{}{"data": data})
+	_, err = v.Logical().Write(InsertDataIntoPath(path), map[string]any{"data": data})
 	return err
 }
 
@@ -345,7 +339,7 @@ func (v *VaultClient) GetGroupByID(groupID string) (*Group, error) {
 }
 
 func (v *VaultClient) UpdateGroupMembers(groupName string, newMemberIDs []string) error {
-	data := map[string]interface{}{"member_entity_ids": newMemberIDs}
+	data := map[string]any{"member_entity_ids": newMemberIDs}
 	_, err := v.Logical().Write(fmt.Sprintf("identity/group/name/%s", groupName), data)
 	return err
 }
@@ -362,7 +356,7 @@ func (v *VaultClient) ListAuthMounts() (MountListResponse, error) {
 
 func (v *VaultClient) CreateIdentity(name string, policies []string) (*Entity, error) {
 	var entity *Entity
-	err := v.writeInto("identity/entity", map[string]interface{}{"name": name, "policies": policies}, &entity)
+	err := v.writeInto("identity/entity", map[string]any{"name": name, "policies": policies}, &entity)
 	// Vault returns a 204 if the identity already exists, but Logical.Write() swallows 2XX status codes so we have to infer
 	// this from "There is no body" which in all other calls means 404. Just do a Get to make this look like an upsert for
 	// consumers.
@@ -374,7 +368,7 @@ func (v *VaultClient) CreateIdentity(name string, policies []string) (*Entity, e
 }
 
 func (v *VaultClient) CreateIdentityAlias(aliasName string, userID string, mountAccessor string) error {
-	_, err := v.Logical().Write("identity/entity-alias", map[string]interface{}{
+	_, err := v.Logical().Write("identity/entity-alias", map[string]any{
 		"name":           aliasName,
 		"canonical_id":   userID,
 		"mount_accessor": mountAccessor,
@@ -382,7 +376,7 @@ func (v *VaultClient) CreateIdentityAlias(aliasName string, userID string, mount
 	return err
 }
 
-func (v *VaultClient) listInto(path string, target interface{}) error {
+func (v *VaultClient) listInto(path string, target any) error {
 	raw, err := v.Logical().List(path)
 	if err != nil {
 		return err
@@ -394,7 +388,7 @@ func (v *VaultClient) listInto(path string, target interface{}) error {
 	return dataInto(raw.Data, target)
 }
 
-func (v *VaultClient) readInto(path string, target interface{}) error {
+func (v *VaultClient) readInto(path string, target any) error {
 	raw, err := v.Logical().Read(path)
 	if err != nil {
 		return err
@@ -406,7 +400,7 @@ func (v *VaultClient) readInto(path string, target interface{}) error {
 	return dataInto(raw.Data, target)
 }
 
-func (v *VaultClient) writeInto(path string, requestData map[string]interface{}, target interface{}) error {
+func (v *VaultClient) writeInto(path string, requestData map[string]any, target any) error {
 	raw, err := v.Logical().Write(path, requestData)
 	if err != nil {
 		return err
@@ -418,7 +412,7 @@ func (v *VaultClient) writeInto(path string, requestData map[string]interface{},
 	return dataInto(raw.Data, target)
 }
 
-func dataInto(d map[string]interface{}, target interface{}) error {
+func dataInto(d map[string]any, target any) error {
 	serialized, err := json.Marshal(d)
 	if err != nil {
 		return fmt.Errorf("failed to serialize data from response: %w", err)

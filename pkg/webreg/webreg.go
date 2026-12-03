@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"maps"
 	"net/http"
 	"path"
 	"strings"
@@ -720,9 +721,7 @@ func jobToWorkflow(name string, config api.MultiStageTestConfiguration, workflow
 	}
 	if literalExists {
 		newDocs := make(map[string]string)
-		for k, v := range docs {
-			newDocs[k] = v
-		}
+		maps.Copy(newDocs, docs)
 		docs = newDocs
 		for _, step := range append(append(config.Pre, config.Test...), config.Post...) {
 			if step.LiteralTestStep != nil {
@@ -772,7 +771,7 @@ func writeErrorPage(w http.ResponseWriter, pageErr error, status int) {
 	writePage(w, "Error: Openshift CI Registry", errPage, fmt.Sprintf("%s: %v", http.StatusText(status), pageErr))
 }
 
-func writePage(w http.ResponseWriter, title string, body *template.Template, data interface{}) {
+func writePage(w http.ResponseWriter, title string, body *template.Template, data any) {
 	_ = html.WritePage(w, title, bodyStart, bodyEnd, body, data)
 }
 
@@ -1456,9 +1455,7 @@ func jobHandler(regAgent agents.RegistryAgent, confAgent agents.ConfigAgent, w h
 	_, chains, workflows, docs, _ := regAgent.GetRegistryComponents()
 	jobWorkflow, docs := jobToWorkflow(name, config, workflows, docs)
 	updatedWorkflows := make(registry.WorkflowByName)
-	for k, v := range workflows {
-		updatedWorkflows[k] = v
-	}
+	maps.Copy(updatedWorkflows, workflows)
 	updatedWorkflows[name] = jobWorkflow.Steps
 
 	page, err := baseTemplate.Clone()
@@ -1654,7 +1651,7 @@ func ciOpConfigRefHandler(w http.ResponseWriter) {
 	}
 }
 
-func markDowner(args ...interface{}) template.HTML {
-	s := blackfriday.Run([]byte(fmt.Sprintf("%s", args...)))
+func markDowner(args ...any) template.HTML {
+	s := blackfriday.Run(fmt.Appendf(nil, "%s", args...))
 	return template.HTML(s)
 }

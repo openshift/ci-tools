@@ -39,7 +39,7 @@ func NewConfigMapLockClient(client ctrlruntimeclient.Client, namespace string) l
 
 func (c *configMapLockClient) Acquire(threadTS string) (bool, error) {
 	key := lockNameForThread(threadTS)
-	for i := 0; i < maxLockRetries; i++ {
+	for range maxLockRetries {
 		lockMap, err := c.getOrCreateLockMap()
 		if err != nil {
 			return false, err
@@ -74,7 +74,7 @@ func (c *configMapLockClient) Acquire(threadTS string) (bool, error) {
 
 func (c *configMapLockClient) MarkProcessed(threadTS, issueKey string) error {
 	key := lockNameForThread(threadTS)
-	for i := 0; i < maxLockRetries; i++ {
+	for range maxLockRetries {
 		lockMap := &corev1.ConfigMap{}
 		if err := c.client.Get(context.TODO(), ctrlruntimeclient.ObjectKey{Namespace: c.namespace, Name: threadLockMapName}, lockMap); err != nil {
 			if apierrors.IsNotFound(err) {
@@ -119,7 +119,7 @@ func (c *configMapLockClient) GetProcessedIssueKey(threadTS string) (string, boo
 
 func (c *configMapLockClient) Release(threadTS string) error {
 	key := lockNameForThread(threadTS)
-	for i := 0; i < maxLockRetries; i++ {
+	for range maxLockRetries {
 		lockMap := &corev1.ConfigMap{}
 		if err := c.client.Get(context.TODO(), ctrlruntimeclient.ObjectKey{Namespace: c.namespace, Name: threadLockMapName}, lockMap); err != nil {
 			if apierrors.IsNotFound(err) {

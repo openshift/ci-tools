@@ -72,12 +72,12 @@ func TestModals(t *testing.T) {
 				t.Errorf("%s: unexpected marshal error: %v", testCase.name, err)
 				return
 			}
-			var actual interface{}
+			var actual any
 			if err := json.Unmarshal(raw, &actual); err != nil {
 				t.Errorf("%s: unexpected unmarshal error: %v", testCase.name, err)
 				return
 			}
-			var expected interface{}
+			var expected any
 			if err := json.Unmarshal([]byte(testCase.expected), &expected); err != nil {
 				t.Errorf("%s: unexpected unmarshal error: %v", testCase.name, err)
 				return

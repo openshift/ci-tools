@@ -31,7 +31,7 @@ func (s *oauthTemplateGenerator) Patches() []cinitmanifest.Patch {
 	return s.clusterInstall.Onboard.OAuthTemplate.Patches
 }
 
-func (s *oauthTemplateGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]interface{}, error) {
+func (s *oauthTemplateGenerator) Generate(ctx context.Context, log *logrus.Entry) (map[string][]any, error) {
 	if *s.clusterInstall.Onboard.OSD || *s.clusterInstall.Onboard.Hosted || *s.clusterInstall.Onboard.Unmanaged {
 		log.WithField("cluster", s.clusterInstall.ClusterName).Info("Not an OCP cluster, skipping")
 		return nil, nil
@@ -40,47 +40,47 @@ func (s *oauthTemplateGenerator) Generate(ctx context.Context, log *logrus.Entry
 	template := generateOAuthTemplate(s.clusterInstall.ClusterName + "_id")
 	outputPath := OAuthTemplatePath(s.clusterInstall.Onboard.ReleaseRepo, s.clusterInstall.ClusterName)
 
-	return map[string][]interface{}{outputPath: {template}}, nil
+	return map[string][]any{outputPath: {template}}, nil
 }
 
-func generateOAuthTemplate(clusterIdPlaceholder string) map[string]interface{} {
-	return map[string]interface{}{
+func generateOAuthTemplate(clusterIdPlaceholder string) map[string]any {
+	return map[string]any{
 		"apiVersion": "template.openshift.io/v1",
 		"kind":       "Template",
-		"metadata": map[string]interface{}{
+		"metadata": map[string]any{
 			"name":      "cluster-oauth-template",
 			"namespace": "openshift",
 		},
-		"objects": []interface{}{
-			map[string]interface{}{
+		"objects": []any{
+			map[string]any{
 				"apiVersion": "config.openshift.io/v1",
 				"kind":       "OAuth",
-				"metadata": map[string]interface{}{
+				"metadata": map[string]any{
 					"name": "cluster",
 				},
-				"spec": map[string]interface{}{
-					"identityProviders": []interface{}{
-						map[string]interface{}{
+				"spec": map[string]any{
+					"identityProviders": []any{
+						map[string]any{
 							"mappingMethod": "claim",
 							"name":          "RedHat_Internal_SSO",
-							"openID": map[string]interface{}{
-								"claims": map[string]interface{}{
-									"email": []interface{}{
+							"openID": map[string]any{
+								"claims": map[string]any{
+									"email": []any{
 										"email",
 									},
-									"name": []interface{}{
+									"name": []any{
 										"name",
 									},
-									"preferredUsername": []interface{}{
+									"preferredUsername": []any{
 										"preferred_username",
 										"email",
 									},
 								},
 								"clientID": fmt.Sprintf("${%s}", clusterIdPlaceholder),
-								"clientSecret": map[string]interface{}{
+								"clientSecret": map[string]any{
 									"name": "dex-rh-sso",
 								},
-								"extraScopes": []interface{}{
+								"extraScopes": []any{
 									"email",
 									"profile",
 								},
@@ -89,14 +89,14 @@ func generateOAuthTemplate(clusterIdPlaceholder string) map[string]interface{} {
 							"type": "OpenID",
 						},
 					},
-					"tokenConfig": map[string]interface{}{
+					"tokenConfig": map[string]any{
 						"accessTokenMaxAgeSeconds": 2419200,
 					},
 				},
 			},
 		},
-		"parameters": []interface{}{
-			map[string]interface{}{
+		"parameters": []any{
+			map[string]any{
 				"name":        clusterIdPlaceholder,
 				"required":    true,
 				"description": clusterIdPlaceholder,

@@ -92,8 +92,8 @@ type response struct {
 
 // replay represents a single http round-trip
 type replay struct {
-	Request  request  `json:"request,omitempty"`
-	Response response `json:"response,omitempty"`
+	Request  request  `json:"request"`
+	Response response `json:"response"`
 }
 
 func loadTracker() error {

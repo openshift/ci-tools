@@ -49,7 +49,7 @@ func (c *yamlGroupCollector) collect(dir string) (sets.Set[string], error) {
 				logrus.WithField("source-file", path).WithError(err).Error("Failed to read file")
 				return err
 			}
-			for _, yamlDoc := range bytes.Split(data, []byte(yamlSeparator)) {
+			for yamlDoc := range bytes.SplitSeq(data, []byte(yamlSeparator)) {
 				if onlyComments(yamlDoc) {
 					continue
 				}
@@ -173,7 +173,7 @@ func processSubjects(subjects []rbacv1.Subject, name, t string, validateSubjects
 }
 
 func onlyComments(yaml []byte) bool {
-	for _, line := range bytes.Split(yaml, []byte("\n")) {
+	for line := range bytes.SplitSeq(yaml, []byte("\n")) {
 		if bytes.Equal(bytes.TrimSpace(line), []byte("")) {
 			continue
 		}

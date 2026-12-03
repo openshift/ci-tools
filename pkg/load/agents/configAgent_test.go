@@ -65,7 +65,7 @@ func TestGetFromIndex_threadsafety(t *testing.T) {
 	}
 
 	wg := &sync.WaitGroup{}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		wg.Add(2)
 
 		go func() { _, _ = agent.GetFromIndex("bla", "blub"); wg.Done() }()

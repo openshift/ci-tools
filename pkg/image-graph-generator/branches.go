@@ -62,7 +62,7 @@ func (o *Operator) AddBranchRef(org, repo, branch string) error {
 		} `graphql:"addBranch(input: $input)"`
 	}
 
-	type AddBranchInput map[string]interface{}
+	type AddBranchInput map[string]any
 
 	resolvedRepo, err := o.resolveRepository(org, repo)
 	if err != nil {
@@ -74,7 +74,7 @@ func (o *Operator) AddBranchRef(org, repo, branch string) error {
 		"repository": resolvedRepo,
 	}
 
-	vars := map[string]interface{}{
+	vars := map[string]any{
 		"input": []AddBranchInput{input},
 	}
 

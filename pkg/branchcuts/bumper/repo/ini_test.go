@@ -43,11 +43,10 @@ func TestIniRead(t *testing.T) {
 			bufferSizes: []int{15, 3},
 		},
 	} {
-		testCase := testCase
 		t.Run(testCase.name, func(t *testing.T) {
 			stringReader := io.NopCloser(strings.NewReader(testCase.ini))
 			iniReader := repo.NewIniReadCloser(stringReader, bumpText)
-			result := ""
+			var result strings.Builder
 			for _, size := range testCase.bufferSizes {
 				b := make([]byte, size)
 				n, err := iniReader.Read(b)
@@ -57,7 +56,7 @@ func TestIniRead(t *testing.T) {
 				if n != len(b) {
 					t.Fatalf("read %d bytes but %d expected", n, len(b))
 				}
-				result += string(b)
+				result.WriteString(string(b))
 			}
 
 			_, err := iniReader.Read([]byte{})
@@ -65,7 +64,7 @@ func TestIniRead(t *testing.T) {
 				t.Fatalf("want EOF but got: %q", err.Error())
 			}
 
-			if diff := cmp.Diff(result, testCase.wantIni); diff != "" {
+			if diff := cmp.Diff(result.String(), testCase.wantIni); diff != "" {
 				t.Fatalf("unexpected ini result: %s", diff)
 			}
 		})

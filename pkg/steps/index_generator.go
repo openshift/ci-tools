@@ -196,7 +196,7 @@ func (s *indexGeneratorStep) Objects() []ctrlruntimeclient.Object {
 }
 
 func (s *indexGeneratorStep) ResolveMultiArch() sets.Set[string] {
-	return s.architectures
+	return buildArchitectures(s.architectures)
 }
 
 func (s *indexGeneratorStep) AddArchitectures(archs []string) {

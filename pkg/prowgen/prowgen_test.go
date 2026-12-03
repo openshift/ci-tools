@@ -910,6 +910,43 @@ func TestGenerateJobs(t *testing.T) {
 			},
 		},
 		{
+			id: "arm64-only image routes images presubmit, postsubmit and periodic to arm64",
+			config: &ciop.ReleaseBuildConfiguration{
+				Images: ciop.ImageConfiguration{Items: []ciop.ProjectDirectoryImageBuildStepConfiguration{
+					{
+						From:             "os",
+						To:               "arm-tool",
+						NodeArchitecture: ciop.NodeArchitectureARM64,
+						Capabilities:     []string{"intranet"},
+					},
+				}},
+				PromotionConfiguration: &ciop.PromotionConfiguration{Cron: "5 4 * * *"},
+			},
+			repoInfo: &ciop.Metadata{
+				Org:    "organization",
+				Repo:   "repository",
+				Branch: "branch",
+			},
+		},
+		{
+			id: "amd64-only image adds no capability label",
+			config: &ciop.ReleaseBuildConfiguration{
+				Images: ciop.ImageConfiguration{Items: []ciop.ProjectDirectoryImageBuildStepConfiguration{
+					{
+						From:             "os",
+						To:               "amd-tool",
+						NodeArchitecture: ciop.NodeArchitectureAMD64,
+					},
+				}},
+				PromotionConfiguration: &ciop.PromotionConfiguration{},
+			},
+			repoInfo: &ciop.Metadata{
+				Org:    "organization",
+				Repo:   "repository",
+				Branch: "branch",
+			},
+		},
+		{
 			id: "merge capabilities and architecture labels",
 			config: &ciop.ReleaseBuildConfiguration{
 				Images: ciop.ImageConfiguration{Items: []ciop.ProjectDirectoryImageBuildStepConfiguration{
@@ -1246,6 +1283,8 @@ func TestProjectImageCapabilitiesForTest(t *testing.T) {
 			{To: "optional-kvm", Capabilities: []string{"nested-kvm"}, Optional: true},
 			{To: "optional-child", From: "optional-kvm", Optional: true},
 			{To: "independent"},
+			{To: "optional-arm64-only", NodeArchitecture: ciop.NodeArchitectureARM64, Optional: true},
+			{To: "optional-amd64-only", NodeArchitecture: ciop.NodeArchitectureAMD64, Optional: true},
 		}},
 		InputConfiguration: ciop.InputConfiguration{Releases: map[string]ciop.UnresolvedRelease{
 			"with-built-images":    {Integration: &ciop.Integration{IncludeBuiltImages: true}},
@@ -1262,6 +1301,16 @@ func TestProjectImageCapabilitiesForTest(t *testing.T) {
 			name:     "container inherits capabilities through image dependencies",
 			test:     ciop.TestStepConfiguration{ContainerTestConfiguration: &ciop.ContainerTestConfiguration{From: "optional-child"}},
 			expected: []string{"nested-kvm"},
+		},
+		{
+			name:     "container from an image restricted to arm64 requires arm64",
+			test:     ciop.TestStepConfiguration{ContainerTestConfiguration: &ciop.ContainerTestConfiguration{From: "optional-arm64-only"}},
+			expected: []string{"arm64"},
+		},
+		{
+			name:     "container from an image restricted to amd64 requires no capability",
+			test:     ciop.TestStepConfiguration{ContainerTestConfiguration: &ciop.ContainerTestConfiguration{From: "optional-amd64-only"}},
+			expected: []string{},
 		},
 		{
 			name:     "unrelated container is not constrained by other image builds",

@@ -87,7 +87,7 @@ func (s *rpmImageInjectionStep) Objects() []ctrlruntimeclient.Object {
 }
 
 func (s *rpmImageInjectionStep) ResolveMultiArch() sets.Set[string] {
-	return s.architectures
+	return buildArchitectures(s.architectures)
 }
 
 func (s *rpmImageInjectionStep) AddArchitectures(archs []string) {

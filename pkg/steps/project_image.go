@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"path"
 
+	"github.com/sirupsen/logrus"
+
 	coreapi "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -67,10 +69,26 @@ func (s *projectDirectoryImageBuildStep) run(ctx context.Context) error {
 
 	// Bundle images are non multi-arch by design. No manifest list is needed. Here we spawn a single build.
 	// The build must still run on a node whose architecture can resolve its manifest-listed inputs —
-	// see pinBuildToSingleArchNode.
+	// see pinBuildToSingleArchNode. Images restricted to a node_architecture do not break this: the
+	// bundle image step resolves amd64 itself, which propagates amd64 to the pipeline:src it consumes.
 	if s.config.IsBundleImage() {
 		pinBuildToSingleArchNode(build)
 		return handleBuild(ctx, s.client, s.podClient, *build)
+	}
+
+	// Images restricted to one node_architecture are built as a plain single-architecture image
+	// written directly to the canonical pipeline tag, like bundle images, instead of a one-entry
+	// manifest list. For 4.11+ releases the release assembly runs "oc adm release new
+	// --keep-manifest-list", and oc then extracts release manifests from manifest lists through a
+	// linux/amd64 platform filter (openshift/oc pkg/cli/admin/release/new.go), which rejects a list
+	// without an amd64 entry; plain images are not filtered.
+	if s.config.NodeArchitecture != "" {
+		pinBuildToNodeArchitecture(build, s.config.NodeArchitecture)
+		s.metricsAgent.AddNodeWorkload(ctx, build.Namespace, fmt.Sprintf("%s-build", build.Name), build.Name, s.podClient)
+		err := handleBuild(ctx, s.client, s.podClient, *build)
+		s.metricsAgent.RemoveNodeWorkload(build.Name)
+		s.metricsAgent.Record(metrics.NewBuildEvent(build.Name, build.Namespace, build.Spec.Output.To.Name))
+		return err
 	}
 
 	return handleBuilds(ctx, s.client, s.podClient, *build, s.metricsAgent, newImageBuildOptions(s.architectures.UnsortedList()))
@@ -198,7 +216,14 @@ func (s *projectDirectoryImageBuildStep) Objects() []ctrlruntimeclient.Object {
 	return s.client.Objects()
 }
 
+// ResolveMultiArch returns the architectures the image is built for. An image with a
+// node_architecture is built only for that architecture; otherwise amd64 is always included and
+// architecture capabilities, the legacy multi_arch field and architectures added by dependent
+// steps are additive.
 func (s *projectDirectoryImageBuildStep) ResolveMultiArch() sets.Set[string] {
+	if s.config.NodeArchitecture != "" {
+		return sets.New[string](string(s.config.NodeArchitecture))
+	}
 	s.architectures.Insert(string(api.NodeArchitectureAMD64))
 	s.architectures.Insert(s.config.ArchitectureCapabilities()...)
 
@@ -209,8 +234,21 @@ func (s *projectDirectoryImageBuildStep) ResolveMultiArch() sets.Set[string] {
 	return s.architectures
 }
 
+// AddArchitectures adds architectures required by dependent steps. It ignores them for an image
+// with a node_architecture, which is only ever built for that architecture, and logs each other
+// architecture requested at debug level: dependent steps commonly only pass the image to a
+// cluster of its architecture rather than run it themselves.
 func (s *projectDirectoryImageBuildStep) AddArchitectures(archs []string) {
-	s.architectures.Insert(archs...)
+	if s.config.NodeArchitecture == "" {
+		s.architectures.Insert(archs...)
+		return
+	}
+	for _, arch := range archs {
+		if arch != string(s.config.NodeArchitecture) {
+			logrus.WithFields(logrus.Fields{"image": s.config.To, "node_architecture": s.config.NodeArchitecture, "requested": arch}).
+				Debug("Not adding an architecture requested by dependent steps to an image restricted to its node_architecture")
+		}
+	}
 }
 
 func ProjectDirectoryImageBuildStep(

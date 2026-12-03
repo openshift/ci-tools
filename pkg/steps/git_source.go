@@ -125,7 +125,7 @@ func (s *gitSourceStep) determineRefsWorkdir(refs *prowapi.Refs, extraRefs []pro
 }
 
 func (s *gitSourceStep) ResolveMultiArch() sets.Set[string] {
-	return s.architectures
+	return buildArchitectures(s.architectures)
 }
 
 func (s *gitSourceStep) AddArchitectures(archs []string) {

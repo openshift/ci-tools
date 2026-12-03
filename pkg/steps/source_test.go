@@ -15,6 +15,7 @@ import (
 	coreapi "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakectrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -1011,6 +1012,37 @@ func TestHintsAtInfraReason(t *testing.T) {
 			result := hintsAtInfraReason(tc.logSnippet)
 			if result != tc.expected {
 				t.Errorf("hintsAtInfraReason(%q) = %v, want %v", tc.logSnippet, result, tc.expected)
+			}
+		})
+	}
+}
+
+func TestBuildArchitectures(t *testing.T) {
+	testCases := []struct {
+		name          string
+		architectures sets.Set[string]
+		expected      []string
+	}{
+		{
+			name:          "no architectures report the amd64 default build",
+			architectures: sets.New[string](),
+			expected:      []string{"amd64"},
+		},
+		{
+			name:          "architectures required by dependents are reported unchanged",
+			architectures: sets.New[string]("arm64"),
+			expected:      []string{"arm64"},
+		},
+		{
+			name:          "multiple architectures are reported unchanged",
+			architectures: sets.New[string]("amd64", "arm64"),
+			expected:      []string{"amd64", "arm64"},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if diff := cmp.Diff(tc.expected, sets.List(buildArchitectures(tc.architectures))); diff != "" {
+				t.Errorf("unexpected result (-want +got):\n%s", diff)
 			}
 		})
 	}

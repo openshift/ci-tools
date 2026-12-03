@@ -196,6 +196,37 @@ func (c pendingOnCreateBuildClient) Create(ctx context.Context, obj ctrlruntimec
 // TestSingleArchBuildPinMatchesPipelineArchGuarantees checks in isolation.
 func TestBundleSourceStepRunPinsBuildToSingleArchNode(t *testing.T) {
 	const namespace = "target-namespace"
+	client, podClient := newPendingBuildClients(t, namespace)
+
+	s := &bundleSourceStep{
+		jobSpec:   &api.JobSpec{},
+		client:    client,
+		podClient: podClient,
+	}
+	s.jobSpec.SetNamespace(namespace)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	err := s.Run(ctx)
+	if err == nil || !strings.Contains(err.Error(), "didn't start running") {
+		t.Fatalf("expected a pending-timeout error proving the build was created and watched, got: %v", err)
+	}
+
+	created := &buildapi.Build{}
+	key := ctrlruntimeclient.ObjectKey{Namespace: namespace, Name: string(api.PipelineImageStreamTagReferenceBundleSource)}
+	if err := client.Get(context.Background(), key, created); err != nil {
+		t.Fatalf("failed to get created build: %v", err)
+	}
+	if arch := created.Spec.NodeSelector[coreapi.LabelArchStable]; arch != string(api.NodeArchitectureAMD64) {
+		t.Errorf("Run() submitted a build with %s=%q, want %q", coreapi.LabelArchStable, arch, api.NodeArchitectureAMD64)
+	}
+}
+
+// newPendingBuildClients returns a build client holding a pipeline:src ImageStreamTag in namespace
+// that reports every created build as pending, and a pod client that times out on pending pods,
+// so a step's Run creates its builds and then fails with a pending-timeout error.
+func newPendingBuildClients(t *testing.T, namespace string) (pendingOnCreateBuildClient, *testhelper_kube.FakePodClient) {
+	t.Helper()
 	metadata, err := json.Marshal(docker10.DockerImage{Config: &docker10.DockerConfig{WorkingDir: "/go/src"}})
 	if err != nil {
 		t.Fatalf("failed to marshal image metadata: %v", err)
@@ -217,27 +248,5 @@ func TestBundleSourceStepRunPinsBuildToSingleArchNode(t *testing.T) {
 		FakePodExecutor: &testhelper_kube.FakePodExecutor{LoggingClient: client},
 		PendingTimeout:  0,
 	}
-
-	s := &bundleSourceStep{
-		jobSpec:   &api.JobSpec{},
-		client:    client,
-		podClient: podClient,
-	}
-	s.jobSpec.SetNamespace(namespace)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	err = s.Run(ctx)
-	if err == nil || !strings.Contains(err.Error(), "didn't start running") {
-		t.Fatalf("expected a pending-timeout error proving the build was created and watched, got: %v", err)
-	}
-
-	created := &buildapi.Build{}
-	key := ctrlruntimeclient.ObjectKey{Namespace: namespace, Name: string(api.PipelineImageStreamTagReferenceBundleSource)}
-	if err := client.Get(context.Background(), key, created); err != nil {
-		t.Fatalf("failed to get created build: %v", err)
-	}
-	if arch := created.Spec.NodeSelector[coreapi.LabelArchStable]; arch != string(api.NodeArchitectureAMD64) {
-		t.Errorf("Run() submitted a build with %s=%q, want %q", coreapi.LabelArchStable, arch, api.NodeArchitectureAMD64)
-	}
+	return client, podClient
 }

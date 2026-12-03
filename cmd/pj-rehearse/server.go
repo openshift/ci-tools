@@ -11,6 +11,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 
+	"k8s.io/apimachinery/pkg/util/sets"
 	prowconfig "sigs.k8s.io/prow/pkg/config"
 	"sigs.k8s.io/prow/pkg/git/v2"
 	"sigs.k8s.io/prow/pkg/github"
@@ -39,6 +40,15 @@ const (
 )
 
 var commentRegex = regexp.MustCompile(`(?m)^/pj-rehearse\f*.*$`)
+
+// parseRehearsalCommands returns the trimmed command lines in comment order.
+func parseRehearsalCommands(comment string) []string {
+	commands := commentRegex.FindAllString(comment, -1)
+	for i := range commands {
+		commands[i] = strings.TrimSpace(commands[i])
+	}
+	return commands
+}
 
 type githubClient interface {
 	CreateComment(owner, repo string, number int, comment string) error
@@ -173,7 +183,7 @@ func (s *server) handlePullRequestCreation(l *logrus.Entry, event github.PullReq
 		logger.Debug("handling pull request creation")
 		pullRequest := &event.PullRequest
 		s.respondToNewPR(pullRequest, logger)
-		s.handlePotentialCommands(pullRequest, event.PullRequest.Body, user, logger)
+		s.handleCommands(pullRequest, parseRehearsalCommands(event.PullRequest.Body), user, true, logger)
 	}
 }
 
@@ -288,11 +298,32 @@ func (s *server) commentAffectedJobsOnPR(pullRequest *github.PullRequest, logger
 	}
 }
 
-func (s *server) handleIssueComment(l *logrus.Entry, event github.IssueCommentEvent) {
-	if !event.Issue.IsPullRequest() || github.IssueCommentActionCreated != event.Action || !commentRegex.MatchString(event.Comment.Body) {
+// dispatchIssueComment uses dedicated slots for acknowledgement-only PR comments and the webhook queue for other commands.
+func (s *server) dispatchIssueComment(l *logrus.Entry, event github.IssueCommentEvent, dispatcher *handlerDispatcher, queueTimeoutMinutes int) {
+	if !event.Issue.IsPullRequest() || event.Action != github.IssueCommentActionCreated {
 		return
 	}
+	commands := parseRehearsalCommands(event.Comment.Body)
+	if len(commands) == 0 {
+		return
+	}
+	if sets.New(rehearseAck, rehearseSkip).HasAll(commands...) {
+		// Ack and skip have the same effect. Process only the first command.
+		command := commands[0]
+		dispatcher.dispatchAcknowledgement(l, func() {
+			s.handleIssueComment(l, event, []string{command}, false)
+		})
+		return
+	}
+	dispatcher.dispatch(l, func() {
+		s.handleIssueComment(l, event, commands, true)
+	}, func(reason string) {
+		notifyDroppedRequest(s.ghc, event.Repo.Owner.Login, event.Repo.Name, event.Issue.Number, event.Comment.User.Login, reason, queueTimeoutMinutes, true, l)
+	})
+}
 
+// handleIssueComment fetches the pull request and processes the comment's parsed commands.
+func (s *server) handleIssueComment(l *logrus.Entry, event github.IssueCommentEvent, commands []string, notifyProcessing bool) {
 	org := event.Repo.Owner.Login
 	repo := event.Repo.Name
 	number := event.Issue.Number
@@ -301,27 +332,28 @@ func (s *server) handleIssueComment(l *logrus.Entry, event github.IssueCommentEv
 		"repo": repo,
 		"pr":   number,
 	})
-	comment := event.Comment.Body
 	pullRequest, err := s.ghc.GetPullRequest(org, repo, number)
 	if err != nil {
 		logger.WithError(err).Error("failed to get PR for issue comment event")
 		// We shouldn't continue here
 		return
 	}
-	s.handlePotentialCommands(pullRequest, comment, event.Comment.User.Login, logger)
+	s.handleCommands(pullRequest, commands, event.Comment.User.Login, notifyProcessing, logger)
 }
 
-func (s *server) handlePotentialCommands(pullRequest *github.PullRequest, comment, user string, logger *logrus.Entry) {
-	pjRehearseComments := commentRegex.FindAllString(comment, -1)
-	if len(pjRehearseComments) > 0 {
-		logger.Debugf("handling commands: %s", comment)
+// handleCommands optionally posts a processing notice, checks pull request trust, and runs commands in order.
+func (s *server) handleCommands(pullRequest *github.PullRequest, commands []string, user string, notifyProcessing bool, logger *logrus.Entry) {
+	if len(commands) > 0 {
+		logger.Debugf("handling commands: %v", commands)
 		org := pullRequest.Base.Repo.Owner.Login
 		repo := pullRequest.Base.Repo.Name
 		number := pullRequest.Number
 
-		// Sometimes, hooks or requests are dropped causing confusion to the command issuer. We can acknowledge that the request has been received
-		if err := s.ghc.CreateComment(org, repo, number, fmt.Sprintf("@%s: now processing your pj-rehearse request. Please allow up to 10 minutes for jobs to trigger or cancel.", user)); err != nil {
-			logger.WithError(err).Error("failed to create acknowledgement comment")
+		if notifyProcessing {
+			// Confirm receipt because hooks or queued requests can be dropped.
+			if err := s.ghc.CreateComment(org, repo, number, fmt.Sprintf("@%s: now processing your pj-rehearse request. Please allow up to 10 minutes for jobs to trigger or cancel.", user)); err != nil {
+				logger.WithError(err).Error("failed to create acknowledgement comment")
+			}
 		}
 
 		for _, label := range pullRequest.Labels {
@@ -335,8 +367,7 @@ func (s *server) handlePotentialCommands(pullRequest *github.PullRequest, commen
 		}
 
 		rehearsalsTriggered := false
-		for _, command := range pjRehearseComments {
-			command = strings.TrimSpace(command)
+		for _, command := range commands {
 			logger.Debugf("handling command: %s", command)
 			switch command {
 			case rehearseAck, rehearseSkip:

@@ -31,6 +31,12 @@ import (
 	"github.com/openshift/ci-tools/pkg/rehearse"
 )
 
+// maxConcurrentAcknowledgements is the number of dedicated acknowledgement handlers that may run at once.
+const maxConcurrentAcknowledgements = 10
+
+// acknowledgementCapacityFull is the drop reason when all acknowledgement slots are in use.
+const acknowledgementCapacityFull = "acknowledgement_capacity_full"
+
 var concurrentHandlersInFlight = prometheus.NewGauge(prometheus.GaugeOpts{
 	Name: "pj_rehearse_handlers_in_flight",
 	Help: "Current number of concurrent webhook handler goroutines running in pj-rehearse.",
@@ -59,24 +65,26 @@ func init() {
 }
 
 type handlerDispatcher struct {
-	executionSlots   chan struct{}
-	queueSlots       chan struct{}
-	queueTimeout     time.Duration
-	executionTimeout time.Duration
+	executionSlots       chan struct{}
+	acknowledgementSlots chan struct{}
+	queueSlots           chan struct{}
+	queueTimeout         time.Duration
+	executionTimeout     time.Duration
 }
 
 func newHandlerDispatcher(maxConcurrent, maxQueued int, queueTimeout, executionTimeout time.Duration) *handlerDispatcher {
 	return &handlerDispatcher{
-		executionSlots:   make(chan struct{}, maxConcurrent),
-		queueSlots:       make(chan struct{}, maxQueued),
-		queueTimeout:     queueTimeout,
-		executionTimeout: executionTimeout,
+		executionSlots:       make(chan struct{}, maxConcurrent),
+		acknowledgementSlots: make(chan struct{}, maxConcurrentAcknowledgements),
+		queueSlots:           make(chan struct{}, maxQueued),
+		queueTimeout:         queueTimeout,
+		executionTimeout:     executionTimeout,
 	}
 }
 
 func (d *handlerDispatcher) dispatch(logger *logrus.Entry, handler func(), onDrop func(string)) {
 	if d.tryAcquireExecutionSlot() {
-		d.run(logger, handler)
+		d.run(logger, d.executionSlots, handler)
 		return
 	}
 
@@ -91,7 +99,7 @@ func (d *handlerDispatcher) dispatch(logger *logrus.Entry, handler func(), onDro
 	select {
 	case d.executionSlots <- struct{}{}:
 		d.dequeue()
-		d.run(logger, handler)
+		d.run(logger, d.executionSlots, handler)
 	case <-time.After(d.queueTimeout):
 		d.dequeue()
 		droppedHandlerRequests.WithLabelValues("queue_timeout").Inc()
@@ -102,24 +110,30 @@ func (d *handlerDispatcher) dispatch(logger *logrus.Entry, handler func(), onDro
 	}
 }
 
-// run executes the handler in a goroutine and waits for completion or timeout.
-// On timeout, the goroutine keeps running (and holding its execution slot) until
-// the handler returns naturally. True cancellation would require context propagation
-// through all downstream operations (git, GitHub API, config loading).
-func (d *handlerDispatcher) run(logger *logrus.Entry, handler func()) {
+// dispatchAcknowledgement runs a handler in a dedicated slot or records an immediate drop.
+func (d *handlerDispatcher) dispatchAcknowledgement(logger *logrus.Entry, handler func()) {
+	select {
+	case d.acknowledgementSlots <- struct{}{}:
+		d.run(logger, d.acknowledgementSlots, handler)
+	default:
+		droppedHandlerRequests.WithLabelValues(acknowledgementCapacityFull).Inc()
+		logger.WithFields(logrus.Fields{
+			"reason":         acknowledgementCapacityFull,
+			"max_concurrent": cap(d.acknowledgementSlots),
+		}).Warn("Dropping rehearsal acknowledgement because all acknowledgement execution slots are in use")
+	}
+}
+
+// run executes the handler in an acquired slot and waits for completion or timeout.
+// A timeout is recorded without cancelling the handler, which retains its slot until it returns.
+func (d *handlerDispatcher) run(logger *logrus.Entry, slots chan struct{}, handler func()) {
 	done := make(chan struct{})
 	go func() {
 		concurrentHandlersInFlight.Inc()
-		defer concurrentHandlersInFlight.Dec()
-		defer func() { <-d.executionSlots }()
 		defer close(done)
-		defer func() {
-			if r := recover(); r != nil {
-				stack := make([]byte, 8192)
-				stack = stack[:runtime.Stack(stack, false)]
-				logger.WithField("panic", r).Errorf("Webhook handler panicked: %v\n%s", r, stack)
-			}
-		}()
+		defer func() { <-slots }()
+		defer concurrentHandlersInFlight.Dec()
+		defer recoverWebhookHandler(logger)
 		handler()
 	}()
 
@@ -128,6 +142,15 @@ func (d *handlerDispatcher) run(logger *logrus.Entry, handler func()) {
 	case <-time.After(d.executionTimeout):
 		timedOutHandlers.Inc()
 		logger.WithField("timeout", d.executionTimeout).Warn("Webhook handler exceeded execution timeout and is still running in background")
+	}
+}
+
+// recoverWebhookHandler logs a recovered panic and its stack from a webhook callback.
+func recoverWebhookHandler(logger *logrus.Entry) {
+	if r := recover(); r != nil {
+		stack := make([]byte, 8192)
+		stack = stack[:runtime.Stack(stack, false)]
+		logger.WithField("panic", r).Errorf("Webhook handler panicked: %v\n%s", r, stack)
 	}
 }
 
@@ -209,10 +232,10 @@ func gatherOptions() (options, error) {
 	fs.IntVar(&o.normalLimit, "normal-limit", 10, "Upper limit of jobs attempted to rehearse with normal command (if more jobs are being touched, only this many will be rehearsed)")
 	fs.IntVar(&o.moreLimit, "more-limit", 20, "Upper limit of jobs attempted to rehearse with more command (if more jobs are being touched, only this many will be rehearsed)")
 	fs.IntVar(&o.maxLimit, "max-limit", 35, "Upper limit of jobs attempted to rehearse with max command (if more jobs are being touched, only this many will be rehearsed)")
-	fs.IntVar(&o.maxConcurrentHandlers, "max-concurrent-handlers", 5, "Maximum number of webhook handlers that may run concurrently.")
-	fs.IntVar(&o.maxQueuedHandlers, "max-queued-handlers", 50, "Maximum number of webhook handler requests queued while all handler slots are busy.")
+	fs.IntVar(&o.maxConcurrentHandlers, "max-concurrent-handlers", 5, "Maximum number of regular webhook handlers that may run concurrently, excluding dedicated acknowledgement handlers.")
+	fs.IntVar(&o.maxQueuedHandlers, "max-queued-handlers", 50, "Maximum number of regular webhook handler requests queued while all regular handler slots are busy.")
 	fs.IntVar(&o.queueTimeoutMinutes, "queue-timeout-minutes", 5, "Maximum time in minutes a request can wait in the queue before being dropped.")
-	fs.IntVar(&o.handlerTimeoutMinutes, "handler-timeout-minutes", 15, "Maximum time in minutes a handler can execute before being considered timed out.")
+	fs.IntVar(&o.handlerTimeoutMinutes, "handler-timeout-minutes", 15, "Time in minutes before a handler timeout is recorded. The handler keeps its slot until it returns.")
 
 	fs.Var(&o.stickyLabelAuthors, "sticky-label-author", "PR Author for which the 'rehearsals-ack' label will not be removed upon a new push. Can be passed multiple times.")
 	fs.StringVar(&o.webhookSecretFile, "hmac-secret-file", "/etc/webhook/hmac", "Path to the file containing the GitHub HMAC secret.")
@@ -407,14 +430,7 @@ func main() {
 			})
 		})
 		eventServer.RegisterHandleIssueCommentEvent(func(l *logrus.Entry, event github.IssueCommentEvent) {
-			if !event.Issue.IsPullRequest() || event.Action != github.IssueCommentActionCreated || !commentRegex.MatchString(event.Comment.Body) {
-				return
-			}
-			dispatcher.dispatch(l, func() {
-				s.handleIssueComment(l, event)
-			}, func(reason string) {
-				notifyDroppedRequest(s.ghc, event.Repo.Owner.Login, event.Repo.Name, event.Issue.Number, event.Comment.User.Login, reason, o.queueTimeoutMinutes, true, l)
-			})
+			s.dispatchIssueComment(l, event, dispatcher, o.queueTimeoutMinutes)
 		})
 		eventServer.RegisterHelpProvider(s.helpProvider, logger)
 

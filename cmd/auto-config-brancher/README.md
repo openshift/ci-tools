@@ -18,7 +18,9 @@ This list is sorted alphabetically, not in the order of execution.
 _(subject to bitrot, always consult the code)_
 
 - [ci-operator-config-mirror](https://github.com/openshift/ci-tools/tree/master/cmd/ci-operator-config-mirror):
-  propagates ci-operator config changes to private forks in `openshift-priv` organization
+  propagates ci-operator config changes to private forks in `openshift-priv` organization. Repositories listed under
+  `preserve` in the whitelist file hold hand-maintained configuration and are not deleted when the mirror cleans the
+  `openshift-priv` directory.
 - [ci-operator-prowgen](https://github.com/openshift/ci-tools/tree/master/cmd/ci-operator-prowgen): generates Prow job
   configuration from ci-operator configuration
 - [clusterimageset-updater](https://github.com/openshift/ci-tools/tree/master/cmd/clusterimageset-updater): updates

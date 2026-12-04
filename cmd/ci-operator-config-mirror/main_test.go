@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -391,6 +393,116 @@ func TestCIOperatorConfigsCallback(t *testing.T) {
 
 			if diff := cmp.Diff(tc.wantConfigsByRepo, gotConfigsByRepo); diff != "" {
 				t.Errorf("unexpected configs: %s", diff)
+			}
+		})
+	}
+}
+
+func TestCleanDestinationSubdirs(t *testing.T) {
+	testCases := []struct {
+		name      string
+		dirs      []string
+		files     []string
+		preserved sets.Set[string]
+		expected  []string
+	}{
+		{
+			name:      "all repository directories are deleted",
+			dirs:      []string{"origin", "installer"},
+			preserved: sets.New[string](),
+			expected:  []string{},
+		},
+		{
+			name:      "preserved repository directories are kept",
+			dirs:      []string{"origin", "installer", "release"},
+			preserved: sets.New[string]("release"),
+			expected:  []string{"release"},
+		},
+		{
+			name:      "files directly under the organization are kept",
+			dirs:      []string{"origin"},
+			files:     []string{"OWNERS"},
+			preserved: sets.New[string](),
+			expected:  []string{"OWNERS"},
+		},
+		{
+			name:      "preserving a repository that does not exist is not an error",
+			dirs:      []string{"origin"},
+			preserved: sets.New[string]("release"),
+			expected:  []string{},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			orgDir := t.TempDir()
+			for _, dir := range tc.dirs {
+				if err := os.MkdirAll(filepath.Join(orgDir, dir), 0755); err != nil {
+					t.Fatalf("failed to create directory: %v", err)
+				}
+				if err := os.WriteFile(filepath.Join(orgDir, dir, "config.yaml"), []byte{}, 0644); err != nil {
+					t.Fatalf("failed to create config file: %v", err)
+				}
+			}
+			for _, file := range tc.files {
+				if err := os.WriteFile(filepath.Join(orgDir, file), []byte{}, 0644); err != nil {
+					t.Fatalf("failed to create file: %v", err)
+				}
+			}
+
+			if err := cleanDestinationSubdirs(orgDir, tc.preserved); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			entries, err := os.ReadDir(orgDir)
+			if err != nil {
+				t.Fatalf("failed to read directory: %v", err)
+			}
+			remaining := []string{}
+			for _, entry := range entries {
+				remaining = append(remaining, entry.Name())
+			}
+			if diff := cmp.Diff(tc.expected, remaining); diff != "" {
+				t.Errorf("unexpected result (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestPreservedConflicts(t *testing.T) {
+	testCases := []struct {
+		name          string
+		configs       configsByRepo
+		preserved     sets.Set[string]
+		expectedError string
+	}{
+		{
+			name:      "nothing preserved",
+			configs:   configsByRepo{"origin": nil},
+			preserved: sets.New[string](),
+		},
+		{
+			name:      "preserved repository is not mirrored",
+			configs:   configsByRepo{"origin": nil},
+			preserved: sets.New[string]("release"),
+		},
+		{
+			name:          "preserved repositories are also mirrored",
+			configs:       configsByRepo{"origin": nil, "release": nil, "installer": nil},
+			preserved:     sets.New[string]("release", "installer"),
+			expectedError: "repositories are both mirrored and preserved: [installer release]",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.configs.preservedConflicts(tc.preserved)
+			actualError := ""
+			if err != nil {
+				actualError = err.Error()
+			}
+			if diff := cmp.Diff(tc.expectedError, actualError); diff != "" {
+				t.Errorf("unexpected error (-want +got):\n%s", diff)
 			}
 		})
 	}

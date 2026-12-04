@@ -23,6 +23,7 @@ import (
 
 	"github.com/openshift/ci-tools/pkg/api"
 	"github.com/openshift/ci-tools/pkg/testhelper"
+	prowtest "github.com/openshift/ci-tools/pkg/testhelper/prow"
 )
 
 type fakeGithubClient struct {
@@ -357,13 +358,7 @@ func TestHandle(t *testing.T) {
 						{Org: "openshift", Repo: "release", Branch: "main"}: {},
 					},
 				},
-				prowConfigGetter: &fakeProwConfigGetter{
-					cfg: &prowconfig.Config{
-						ProwConfig: prowconfig.ProwConfig{
-							Scheduler: prowconfig.Scheduler{Enabled: false},
-						},
-					},
-				},
+				prowConfigGetter: &fakeProwConfigGetter{cfg: prowtest.ConfigWithRegistryPullPreset()},
 				namespace:        "ci",
 				dispatcherClient: &fakeDispatcherClient{},
 				jobClusterCache: jobClusterCache{
@@ -856,18 +851,13 @@ type fakeProwConfigGetter struct {
 	cfg *prowconfig.Config
 }
 
+// Defaulter returns the Prow config that defaults the generated periodic.
 func (f *fakeProwConfigGetter) Defaulter() periodicDefaulter {
-	return &fakePeriodicDefaulter{}
+	return f.cfg
 }
 
 func (f *fakeProwConfigGetter) Config() *prowconfig.Config {
 	return f.cfg
-}
-
-type fakePeriodicDefaulter struct{}
-
-func (f *fakePeriodicDefaulter) DefaultPeriodic(periodic *prowconfig.Periodic) error {
-	return nil
 }
 
 type fakeDispatcherClient struct{}
@@ -1113,15 +1103,9 @@ func TestGenerateProwJob(t *testing.T) {
 			s := server{
 				ghc:                &fakeGithubClient{},
 				ciOpConfigResolver: &fakeCIOpConfigResolver{configs: ciopConfigs},
-				prowConfigGetter: &fakeProwConfigGetter{
-					cfg: &prowconfig.Config{
-						ProwConfig: prowconfig.ProwConfig{
-							Scheduler: prowconfig.Scheduler{Enabled: false},
-						},
-					},
-				},
-				namespace:        "ci",
-				dispatcherClient: &fakeDispatcherClient{},
+				prowConfigGetter:   &fakeProwConfigGetter{cfg: prowtest.ConfigWithRegistryPullPreset()},
+				namespace:          "ci",
+				dispatcherClient:   &fakeDispatcherClient{},
 				jobClusterCache: jobClusterCache{
 					clusterForJob: map[string]string{
 						"pull-ci-openshift-ci-tools-main-unit": "build01",

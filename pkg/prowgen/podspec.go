@@ -643,6 +643,16 @@ func InjectTestFrom(source *cioperatorapi.MetadataWithTest) PodSpecMutator {
 	return aggregateMutator(Targets(source.Test), addInjectParams)
 }
 
+// InjectTestSourceCheckout tells ci-operator that the injected test's source
+// repository was added to the job's refs only so that its builds have a checkout.
+// ci-operator checks that ref out but does not resolve it as a configuration to merge.
+func InjectTestSourceCheckout() PodSpecMutator {
+	return func(spec *corev1.PodSpec) error {
+		addUniqueParameter(&spec.Containers[0], "--with-test-from-source-checkout")
+		return nil
+	}
+}
+
 // Build produces and returns a new `PodSpec` containing all configured elements
 func (c *ciOperatorPodSpecGenerator) Build() (*corev1.PodSpec, error) {
 	spec := defaultPodSpec.DeepCopy()

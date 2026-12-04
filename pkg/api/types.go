@@ -1693,6 +1693,11 @@ type ProjectDirectoryImageBuildStepConfiguration struct {
 	// Ref is an optional string linking to the extra_ref in "org.repo" format that this belongs to
 	Ref string `json:"ref,omitempty"`
 
+	// PipelineOnly means this build only produces a pipeline image and is not tagged
+	// into the stable stream or promoted. It is set for images carried over when a test
+	// is injected from another configuration, whose build only has to satisfy that test.
+	PipelineOnly bool `json:"pipeline_only,omitempty"`
+
 	// Capabilities is the list of strings that
 	// define additional capabilities needed by the image build jobs
 	Capabilities []string `json:"capabilities,omitempty"`

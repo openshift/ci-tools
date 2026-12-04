@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -340,10 +341,11 @@ func verifyMetadata(jobSpec *api.JobSpec, namespace string, customMetadata map[s
 
 func TestGetResolverInfo(t *testing.T) {
 	testCases := []struct {
-		name     string
-		opt      *options
-		jobSpec  *api.JobSpec
-		expected *api.Metadata
+		name       string
+		opt        *options
+		jobSpec    *api.JobSpec
+		injectTest *api.MetadataWithTest
+		expected   *api.Metadata
 	}{{
 		name: "Only JobSpec Refs",
 		opt:  &options{},
@@ -397,9 +399,10 @@ func TestGetResolverInfo(t *testing.T) {
 			},
 		},
 		expected: &api.Metadata{
-			Org:    "testOrganization,anotherOrganization",
-			Repo:   "testRepo,anotherRepo",
-			Branch: "testBranch,anotherBranch",
+			Org:     "testOrganization,anotherOrganization",
+			Repo:    "testRepo,anotherRepo",
+			Branch:  "testBranch,anotherBranch",
+			Variant: ",",
 		},
 	}, {
 		name: "Incomplete refs not used",
@@ -541,9 +544,157 @@ func TestGetResolverInfo(t *testing.T) {
 			Branch:  "testBranch,extraBranch,moreBranch",
 			Variant: "v2,,",
 		},
+	}, {
+		// Regression test: an extra ref added to check out the source repository of a test
+		// injected via --with-test-from (see withInjectedSourceRef in
+		// pkg/controller/prpqr_reconciler) exists only so the carried-over images have a
+		// checkout to build from. It must not be resolved as a configuration to merge:
+		// doing so would make the resolver treat it as the config the injected test is
+		// already part of, skip the injection and leave those images un-namespaced.
+		name: "checkout ref for the injected test's source is not resolved as a config",
+		opt:  &options{injectTestSourceCheckout: true},
+		jobSpec: &api.JobSpec{
+			JobSpec: downwardapi.JobSpec{
+				Refs: &prowapi.Refs{
+					Org:     "org",
+					Repo:    "component",
+					BaseRef: "main",
+				},
+				ExtraRefs: []prowapi.Refs{{
+					Org:     "org",
+					Repo:    "source",
+					BaseRef: "main",
+				}},
+			},
+		},
+		injectTest: &api.MetadataWithTest{
+			Metadata: api.Metadata{Org: "org", Repo: "source", Branch: "main", Variant: "4.21"},
+			Test:     "e2e",
+		},
+		expected: &api.Metadata{
+			Org:     "org",
+			Repo:    "component",
+			Branch:  "main",
+			Variant: "",
+		},
+	}, {
+		// The /payload-job-with-prs shape: a periodic has no Refs, so every code ref is
+		// an ExtraRef. The PRs under test (which have Pulls) are resolved as configs; the
+		// injected test's checkout ref is not.
+		name: "extra refs only: PRs under test are resolved, the injected test's checkout is not",
+		opt:  &options{injectTestSourceCheckout: true},
+		jobSpec: &api.JobSpec{
+			JobSpec: downwardapi.JobSpec{
+				ExtraRefs: []prowapi.Refs{{
+					Org:     "org",
+					Repo:    "component",
+					BaseRef: "main",
+					Pulls:   []prowapi.Pull{{Number: 1}},
+				}, {
+					Org:     "org",
+					Repo:    "source",
+					BaseRef: "main",
+				}},
+			},
+		},
+		injectTest: &api.MetadataWithTest{
+			Metadata: api.Metadata{Org: "org", Repo: "source", Branch: "main", Variant: "4.21"},
+			Test:     "e2e",
+		},
+		expected: &api.Metadata{
+			Org:     "org",
+			Repo:    "component",
+			Branch:  "main",
+			Variant: "",
+		},
+	}, {
+		// A PRPQR can pin a component at a branch/SHA without a pull request. Such a ref
+		// also has no Pulls, but it is an original input, not a checkout added for the
+		// injected test, so it must still be resolved (including its other images).
+		name: "pinned component without pulls is still resolved",
+		opt:  &options{},
+		jobSpec: &api.JobSpec{
+			JobSpec: downwardapi.JobSpec{
+				ExtraRefs: []prowapi.Refs{{
+					Org:     "org",
+					Repo:    "component",
+					BaseRef: "main",
+					Pulls:   []prowapi.Pull{{Number: 1}},
+				}, {
+					Org:     "org",
+					Repo:    "source",
+					BaseRef: "main",
+					BaseSHA: "deadbeef",
+				}},
+			},
+		},
+		injectTest: &api.MetadataWithTest{
+			Metadata: api.Metadata{Org: "org", Repo: "source", Branch: "main", Variant: "4.21"},
+			Test:     "e2e",
+		},
+		expected: &api.Metadata{
+			Org:     "org,org",
+			Repo:    "component,source",
+			Branch:  "main,main",
+			Variant: ",",
+		},
+	}, {
+		// A PR from the injected test's own repository is a ref to merge like any other,
+		// so it stays in the metadata.
+		name: "PR from the injected test's own source repo is still resolved",
+		opt:  &options{},
+		jobSpec: &api.JobSpec{
+			JobSpec: downwardapi.JobSpec{
+				ExtraRefs: []prowapi.Refs{{
+					Org:     "org",
+					Repo:    "component",
+					BaseRef: "main",
+					Pulls:   []prowapi.Pull{{Number: 1}},
+				}, {
+					Org:     "org",
+					Repo:    "source",
+					BaseRef: "main",
+					Pulls:   []prowapi.Pull{{Number: 2}},
+				}},
+			},
+		},
+		injectTest: &api.MetadataWithTest{
+			Metadata: api.Metadata{Org: "org", Repo: "source", Branch: "main", Variant: "4.21"},
+			Test:     "e2e",
+		},
+		expected: &api.Metadata{
+			Org:     "org,org",
+			Repo:    "component,source",
+			Branch:  "main,main",
+			Variant: ",",
+		},
+	}, {
+		// When the injected test's repository is the only ref, it is the config to
+		// resolve, not a checkout-only ref to drop.
+		name: "injected test's source as the only ref is kept",
+		opt:  &options{variant: "4.21"},
+		jobSpec: &api.JobSpec{
+			JobSpec: downwardapi.JobSpec{
+				ExtraRefs: []prowapi.Refs{{
+					Org:     "org",
+					Repo:    "source",
+					BaseRef: "main",
+				}},
+			},
+		},
+		injectTest: &api.MetadataWithTest{
+			Metadata: api.Metadata{Org: "org", Repo: "source", Branch: "main", Variant: "4.21"},
+			Test:     "e2e",
+		},
+		expected: &api.Metadata{
+			Org:     "org",
+			Repo:    "source",
+			Branch:  "main",
+			Variant: "4.21",
+		},
 	}}
 	for _, testCase := range testCases {
-		actual := testCase.opt.getResolverInfo(testCase.jobSpec)
+		actual := testCase.opt.getResolverInfo(testCase.jobSpec, testCase.injectTest)
 		if !reflect.DeepEqual(actual, testCase.expected) {
 			t.Errorf("%s: Actual does not match expected:\n%s", testCase.name, diff.ObjectReflectDiff(testCase.expected, actual))
 		}
@@ -2015,6 +2166,59 @@ func TestAdjustLeaseAcquireTimeout(t *testing.T) {
 			o.adjustLeaseAcquireTimeout()
 			if o.leaseAcquireTimeout != tc.expectedTimeout {
 				t.Errorf("expected lease acquire timeout %s, got %s", tc.expectedTimeout, o.leaseAcquireTimeout)
+			}
+		})
+	}
+}
+
+func TestValidateConfigRefs(t *testing.T) {
+	jobSpec := &api.JobSpec{JobSpec: downwardapi.JobSpec{
+		Refs: &prowapi.Refs{Org: "org", Repo: "component", BaseRef: "main"},
+		ExtraRefs: []prowapi.Refs{
+			{Org: "org", Repo: "source", BaseRef: "main"},
+		},
+	}}
+	for _, tc := range []struct {
+		name        string
+		config      *api.ReleaseBuildConfiguration
+		expectedErr string
+	}{
+		{
+			name:   "no ref-qualified builds",
+			config: &api.ReleaseBuildConfiguration{},
+		},
+		{
+			name: "every ref-qualified build has a checkout",
+			config: &api.ReleaseBuildConfiguration{
+				Images: api.ImageConfiguration{Items: []api.ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app-source", Ref: "org.source"},
+				}},
+				InputConfiguration: api.InputConfiguration{BuildRootImages: map[string]api.BuildRootImageConfiguration{
+					"org.source": {FromRepository: true},
+				}},
+				BinaryBuildCommandsList: []api.RefCommands{{Ref: "org.source", Commands: "make build"}},
+			},
+		},
+		{
+			name: "a build from a repository that is not checked out is rejected",
+			config: &api.ReleaseBuildConfiguration{
+				Images: api.ImageConfiguration{Items: []api.ProjectDirectoryImageBuildStepConfiguration{
+					{To: "app-other", Ref: "org.other"},
+				}},
+			},
+			expectedErr: `images[0] "app-other" is built from ref "org.other", which is not checked out in this job`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateConfigRefs(tc.config, jobSpec)
+			if tc.expectedErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.expectedErr) {
+				t.Fatalf("expected error containing %q, got %v", tc.expectedErr, err)
 			}
 		})
 	}

@@ -46,6 +46,14 @@ const (
 	skipKubeconfigMode   = "skip-kubeconfig"
 	observerMode         = "observer"
 	errorCode            = 1
+
+	// sharedDirSecretUpdatePhase identifies the wrapper phase that copies the
+	// shared directory back into its secret once the wrapped command has exited.
+	sharedDirSecretUpdatePhase = "shared-dir-secret-update"
+
+	// notRunExitCode is reported for the wrapped command when it never ran, in
+	// line with os.ProcessState.ExitCode for a process that has not exited.
+	notRunExitCode = -1
 )
 
 func init() {
@@ -155,6 +163,19 @@ func (o *options) validateMode() error {
 	return nil
 }
 
+// run executes the wrapped command and, unless the mode disables it, copies the
+// resulting shared directory back into its secret. It returns the wrapped
+// command's exit code when only that command failed, and errorCode when the
+// wrapper itself failed.
+//
+// The shared directory update runs after the wrapped command has exited, and
+// so after the Prow sidecar has uploaded that command's build log and
+// artifacts. Those report success while the container still exits non-zero, so
+// a failure of this last phase also emits a structured log record naming the
+// phase and the wrapped command's exit code. Writing it to the container log
+// rather than to the uploaded artifacts is what makes it reach the job:
+// ci-operator reads the log and the termination message of a failed step once
+// the container is gone, and reports both in artifacts it uploads itself.
 func (o *options) run() (exitCode int, err error) {
 	if err := copyDir(o.dstPath, o.srcPath); err != nil {
 		return errorCode, fmt.Errorf("failed to copy secret mount: %w", err)
@@ -177,12 +198,32 @@ func (o *options) run() (exitCode int, err error) {
 	// not to race with the post-execution one
 	cancel()
 	if o.updateSharedDir {
-		if err := createSecret(o.client, o.name, o.dstPath, o.dry); err != nil {
-			errs = append(errs, fmt.Errorf("failed to create/update secret: %w", err))
+		if secretErr := createSecret(o.client, o.name, o.dstPath, o.dry); secretErr != nil {
+			errs = append(errs, fmt.Errorf("failed to create/update secret: %w", secretErr))
+			// the record deliberately carries no detail from the failure: it
+			// only has to attribute the exit code to the wrapper rather than
+			// to the wrapped command, and the cause travels in the error.
+			logrus.WithFields(logrus.Fields{
+				"phase":             sharedDirSecretUpdatePhase,
+				"wrapped_exit_code": wrappedExitCode(exitCode, err),
+			}).Error("Wrapper failed after the wrapped command exited")
 			return errorCode, utilerrors.NewAggregate(errs)
 		}
 	}
 	return exitCode, utilerrors.NewAggregate(errs)
+}
+
+// wrappedExitCode returns the exit code the wrapped command terminated with,
+// given the exit code and error execCmd reported for it. It returns
+// notRunExitCode when the command never ran, because execCmd reports errorCode
+// for its own setup failures, which would otherwise be indistinguishable from
+// the command itself exiting with that code.
+func wrappedExitCode(exitCode int, err error) int {
+	var exitErr *exec.ExitError
+	if err != nil && !errors.As(err, &exitErr) {
+		return notRunExitCode
+	}
+	return exitCode
 }
 
 func loadClient(namespace string) (coreclientset.SecretInterface, error) {

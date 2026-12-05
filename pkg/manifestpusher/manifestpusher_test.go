@@ -1,6 +1,7 @@
 package manifestpusher
 
 import (
+	"sort"
 	"testing"
 
 	"github.com/estesp/manifest-tool/v2/pkg/types"
@@ -22,6 +23,9 @@ func TestManifestEntries(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := imagev1.AddToScheme(scheme); err != nil {
 		t.Fatalf("failed to add imagev1 to scheme: %v", err)
+	}
+	if err := buildv1.AddToScheme(scheme); err != nil {
+		t.Fatalf("failed to add buildv1 to scheme: %v", err)
 	}
 
 	var testCases = []struct {
@@ -172,6 +176,96 @@ func TestManifestEntries(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:      "includes digests of every completed per-arch build",
+			targetRef: "ns/pipeline:src",
+			builds: []buildv1.Build{
+				{
+					Spec: buildv1.BuildSpec{
+						CommonSpec: buildv1.CommonSpec{
+							NodeSelector: map[string]string{nodeArchitectureLabel: "amd64"},
+							Output: buildv1.BuildOutput{
+								To: &corev1.ObjectReference{Namespace: "ns", Name: "pipeline:src-amd64"},
+							},
+						},
+					},
+				},
+			},
+			objects: []ctrlruntimeclient.Object{
+				archBuild("ns", "src-amd64", "amd64", "pipeline:src-amd64", "sha256:amd64build", buildv1.BuildPhaseComplete),
+				archBuild("ns", "src-arm64", "arm64", "pipeline:src-arm64", "sha256:arm64build", buildv1.BuildPhaseComplete),
+				archBuild("ns", "src-ppc64le", "ppc64le", "pipeline:src-ppc64le", "", buildv1.BuildPhaseRunning),
+				archBuild("ns", "hypershift-amd64", "amd64", "pipeline:hypershift-amd64", "sha256:other", buildv1.BuildPhaseComplete),
+				archBuild("other", "src-s390x", "s390x", "pipeline:src-s390x", "sha256:elsewhere", buildv1.BuildPhaseComplete),
+			},
+			want: []types.ManifestEntry{
+				{
+					Image: "registry/ns/pipeline@sha256:amd64build",
+					Platform: ocispec.Platform{
+						OS:           "linux",
+						Architecture: "amd64",
+					},
+				},
+				{
+					Image: "registry/ns/pipeline@sha256:arm64build",
+					Platform: ocispec.Platform{
+						OS:           "linux",
+						Architecture: "arm64",
+					},
+				},
+			},
+		},
+		{
+			name:      "falls back to the output tag when the build has no digest",
+			targetRef: "ns/pipeline:src",
+			builds:    nil,
+			objects: []ctrlruntimeclient.Object{
+				archBuild("ns", "src-arm64", "arm64", "pipeline:src-arm64", "", buildv1.BuildPhaseComplete),
+			},
+			want: []types.ManifestEntry{
+				{
+					Image: "registry/ns/pipeline:src-arm64",
+					Platform: ocispec.Platform{
+						OS:           "linux",
+						Architecture: "arm64",
+					},
+				},
+			},
+		},
+		{
+			name:      "prefers the completed build digest over the existing manifest",
+			targetRef: "ns/pipeline:src",
+			builds:    nil,
+			objects: []ctrlruntimeclient.Object{
+				archBuild("ns", "src-arm64", "arm64", "pipeline:src-arm64", "sha256:fresh-arm64", buildv1.BuildPhaseComplete),
+				&imagev1.ImageStreamTag{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "pipeline:src"},
+					Image: imagev1.Image{
+						DockerImageManifests: []imagev1.ImageManifest{
+							{Digest: "sha256:stale-arm64", OS: "linux", Architecture: "arm64"},
+							{Digest: "sha256:s390x", OS: "linux", Architecture: "s390x", Variant: "v1"},
+						},
+					},
+				},
+			},
+			want: []types.ManifestEntry{
+				{
+					Image: "registry/ns/pipeline@sha256:fresh-arm64",
+					Platform: ocispec.Platform{
+						OS:           "linux",
+						Architecture: "arm64",
+					},
+				},
+				{
+					Image: "registry/ns/pipeline:src@sha256:s390x",
+					Platform: ocispec.Platform{
+						OS:           "linux",
+						Architecture: "s390x",
+						Variant:      "v1",
+					},
+				},
+			},
+		},
 	}
 
 	for _, testCase := range testCases {
@@ -186,8 +280,90 @@ func TestManifestEntries(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
+			sort.Slice(testCase.want, func(i, j int) bool {
+				return testCase.want[i].Platform.Architecture < testCase.want[j].Platform.Architecture
+			})
+			sort.Slice(actual, func(i, j int) bool {
+				return actual[i].Platform.Architecture < actual[j].Platform.Architecture
+			})
 			if diff := cmp.Diff(testCase.want, actual); diff != "" {
 				t.Fatalf("manifestEntries mismatch (-want +got): %s", diff)
+			}
+		})
+	}
+}
+
+func archBuild(namespace, name, arch, outputName, digest string, phase buildv1.BuildPhase) *buildv1.Build {
+	build := &buildv1.Build{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+		Spec: buildv1.BuildSpec{
+			CommonSpec: buildv1.CommonSpec{
+				NodeSelector: map[string]string{nodeArchitectureLabel: arch},
+				Output: buildv1.BuildOutput{
+					To: &corev1.ObjectReference{Namespace: namespace, Name: outputName},
+				},
+			},
+		},
+		Status: buildv1.BuildStatus{
+			Phase: phase,
+		},
+	}
+	if digest != "" {
+		build.Status.Output.To = &buildv1.BuildStatusOutputTo{ImageDigest: digest}
+	}
+	return build
+}
+
+func TestFinishedBuildForTag(t *testing.T) {
+	var testCases = []struct {
+		name        string
+		build       *buildv1.Build
+		imageStream string
+		tag         string
+		want        bool
+	}{
+		{
+			name:        "completed build for the tag and architecture",
+			build:       archBuild("ns", "src-arm64", "arm64", "pipeline:src-arm64", "sha256:arm64", buildv1.BuildPhaseComplete),
+			imageStream: "pipeline",
+			tag:         "src",
+			want:        true,
+		},
+		{
+			name:        "running build is excluded",
+			build:       archBuild("ns", "src-arm64", "arm64", "pipeline:src-arm64", "", buildv1.BuildPhaseRunning),
+			imageStream: "pipeline",
+			tag:         "src",
+			want:        false,
+		},
+		{
+			name:        "build for another image is excluded",
+			build:       archBuild("ns", "hypershift-amd64", "amd64", "pipeline:hypershift-amd64", "sha256:other", buildv1.BuildPhaseComplete),
+			imageStream: "pipeline",
+			tag:         "src",
+			want:        false,
+		},
+		{
+			name:        "architecture suffix does not match the node selector",
+			build:       archBuild("ns", "src-arm64", "amd64", "pipeline:src-arm64", "sha256:arm64", buildv1.BuildPhaseComplete),
+			imageStream: "pipeline",
+			tag:         "src",
+			want:        false,
+		},
+		{
+			name:        "missing output is excluded",
+			build:       &buildv1.Build{Status: buildv1.BuildStatus{Phase: buildv1.BuildPhaseComplete}},
+			imageStream: "pipeline",
+			tag:         "src",
+			want:        false,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got := finishedBuildForTag(*testCase.build, testCase.imageStream, testCase.tag)
+			if got != testCase.want {
+				t.Fatalf("finishedBuildForTag() = %v, want %v", got, testCase.want)
 			}
 		})
 	}

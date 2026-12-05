@@ -11,7 +11,8 @@ import (
 
 // auditRecord collects request details that inner handlers learn, such as the verified caller.
 type auditRecord struct {
-	username string
+	username        string
+	adminAuthorized bool
 }
 
 type auditRecordContextKey struct{}
@@ -47,7 +48,8 @@ func (r *statusRecorder) Write(body []byte) (int, error) {
 // Audit wraps a collection endpoint and writes one info-level log line per request with the
 // action, the collection (only if its name is valid), the verified username (only if the token
 // was accepted), the secret path (only if it is valid), the HTTP status, and an outcome derived
-// from it. It never logs tokens, groups, or response bodies. Register it outside
+// from it. Admin requests include whether admin access was authorized. It never logs tokens,
+// groups, or response bodies. Register it outside
 // RequireCollectionAccess so it sees every outcome.
 func Audit(action string, logger *logrus.Entry, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +65,10 @@ func Audit(action string, logger *logrus.Entry, next http.Handler) http.Handler 
 			"action":  action,
 			"status":  status,
 			"outcome": auditOutcome(status),
+		}
+		if len(r.Header.Values(AdminHeader)) != 0 {
+			fields["admin_requested"] = true
+			fields["admin_authorized"] = record.adminAuthorized
 		}
 		if collection := r.PathValue("collection"); gsmvalidation.ValidateCollectionName(collection) {
 			fields["collection"] = collection

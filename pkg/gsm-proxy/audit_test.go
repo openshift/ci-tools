@@ -12,14 +12,16 @@ import (
 
 func TestAudit(t *testing.T) {
 	testCases := []struct {
-		name       string
-		collection string
-		path       string
-		username   string
-		status     int
-		writeBody  bool
-		wantStatus int
-		wantFields logrus.Fields
+		name            string
+		collection      string
+		path            string
+		username        string
+		adminHeader     string
+		adminAuthorized bool
+		status          int
+		writeBody       bool
+		wantStatus      int
+		wantFields      logrus.Fields
 	}{
 		{
 			name:       "successful request logs user, collection, and outcome",
@@ -28,6 +30,18 @@ func TestAudit(t *testing.T) {
 			status:     http.StatusOK,
 			wantStatus: http.StatusOK,
 			wantFields: logrus.Fields{"action": "list-secrets", "collection": "acm-qe", "user": "test-user", "status": http.StatusOK, "outcome": "success"},
+		},
+		{
+			name:       "admin authorization is logged separately from operation outcome",
+			collection: "acm-qe", username: "test-user", adminHeader: "true", adminAuthorized: true,
+			status: http.StatusInternalServerError, wantStatus: http.StatusInternalServerError,
+			wantFields: logrus.Fields{"action": "list-secrets", "collection": "acm-qe", "user": "test-user", "status": http.StatusInternalServerError, "outcome": "error", "admin_requested": true, "admin_authorized": true},
+		},
+		{
+			name:       "denied admin request is audited",
+			collection: "acm-qe", username: "test-user", adminHeader: "true",
+			status: http.StatusForbidden, wantStatus: http.StatusForbidden,
+			wantFields: logrus.Fields{"action": "list-secrets", "collection": "acm-qe", "user": "test-user", "status": http.StatusForbidden, "outcome": "forbidden", "admin_requested": true, "admin_authorized": false},
 		},
 		{
 			name:       "missing secret logs validated path and not-found outcome",
@@ -94,6 +108,7 @@ func TestAudit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, hook := logrustest.NewNullLogger()
 			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				r.Context().Value(auditRecordContextKey{}).(*auditRecord).adminAuthorized = tc.adminAuthorized
 				if tc.username != "" {
 					recordAuditUsername(r.Context(), tc.username)
 				}
@@ -109,6 +124,9 @@ func TestAudit(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, "/api/v1/collections/x/secrets", nil)
 			request.SetPathValue("collection", tc.collection)
 			request.SetPathValue("path", tc.path)
+			if tc.adminHeader != "" {
+				request.Header.Set(AdminHeader, tc.adminHeader)
+			}
 			recorder := httptest.NewRecorder()
 			Audit("list-secrets", logrus.NewEntry(logger), next).ServeHTTP(recorder, request)
 

@@ -18,17 +18,19 @@ import (
 func TestRequireCollectionAccess(t *testing.T) {
 	const sentinel = "upstream-detail-must-not-leak"
 	testCases := []struct {
-		name       string
-		collection string
-		header     string
-		method     string
-		verifyErr  error
-		authzErr   error
-		wantStatus int
-		wantError  string
-		wantVerify bool
-		wantAuthz  bool
-		wantNext   bool
+		name              string
+		collection        string
+		header            string
+		adminHeaders      []string
+		wantRequestsAdmin bool
+		method            string
+		verifyErr         error
+		authzErr          error
+		wantStatus        int
+		wantError         string
+		wantVerify        bool
+		wantAuthz         bool
+		wantNext          bool
 	}{
 		{
 			name:       "malformed collection is rejected before any dependency is called",
@@ -95,6 +97,41 @@ func TestRequireCollectionAccess(t *testing.T) {
 			wantNext:   true,
 		},
 		{
+			name:       "admin request is passed to authorizer and recorded",
+			collection: "acm-qe", header: "Bearer good", adminHeaders: []string{"true"}, wantRequestsAdmin: true,
+			wantStatus: http.StatusNoContent, wantVerify: true, wantAuthz: true, wantNext: true,
+		},
+		{
+			name:       "denied admin request never reaches handler",
+			collection: "acm-qe", header: "Bearer good", adminHeaders: []string{"true"}, wantRequestsAdmin: true,
+			authzErr: ErrForbidden, wantStatus: http.StatusForbidden, wantError: MessageAdminForbidden, wantVerify: true, wantAuthz: true,
+		},
+		{
+			name:       "admin flag cannot bypass authentication",
+			collection: "acm-qe", adminHeaders: []string{"true"},
+			wantStatus: http.StatusUnauthorized, wantError: MessageUnauthenticated,
+		},
+		{
+			name:       "admin flag cannot bypass collection validation",
+			collection: "invalid__collection", header: "Bearer good", adminHeaders: []string{"true"},
+			wantStatus: http.StatusBadRequest, wantError: MessageBadCollection,
+		},
+		{
+			name:       "invalid admin value is rejected",
+			collection: "acm-qe", header: "Bearer good", adminHeaders: []string{"false"},
+			wantStatus: http.StatusBadRequest, wantError: MessageBadAdmin, wantVerify: true,
+		},
+		{
+			name:       "empty admin value is rejected",
+			collection: "acm-qe", header: "Bearer good", adminHeaders: []string{""},
+			wantStatus: http.StatusBadRequest, wantError: MessageBadAdmin, wantVerify: true,
+		},
+		{
+			name:       "duplicate admin headers are rejected",
+			collection: "acm-qe", header: "Bearer good", adminHeaders: []string{"true", "true"},
+			wantStatus: http.StatusBadRequest, wantError: MessageBadAdmin, wantVerify: true,
+		},
+		{
 			name:       "collection access also applies to write requests",
 			collection: "acm-qe",
 			header:     "Bearer good",
@@ -142,6 +179,9 @@ func TestRequireCollectionAccess(t *testing.T) {
 			request := httptest.NewRequest(method, "/api/v1/collections/"+tc.collection+"/secrets", nil).WithContext(ctx)
 			request.SetPathValue("collection", tc.collection)
 			request.Header.Set("Authorization", tc.header)
+			for _, value := range tc.adminHeaders {
+				request.Header.Add(AdminHeader, value)
+			}
 			recorder := httptest.NewRecorder()
 			handler.ServeHTTP(recorder, request)
 
@@ -178,9 +218,15 @@ func TestRequireCollectionAccess(t *testing.T) {
 				if diff := cmp.Diff(identity, authorizer.gotIdentity); diff != "" {
 					t.Errorf("authorizer identity mismatch (-want +got): %s", diff)
 				}
+				if authorizer.gotRequestsAdmin != tc.wantRequestsAdmin {
+					t.Errorf("requestsAdmin = %t, want %t", authorizer.gotRequestsAdmin, tc.wantRequestsAdmin)
+				}
 				if authorizer.gotCollection != tc.collection {
 					t.Errorf("authorizer collection = %q, want %q", authorizer.gotCollection, tc.collection)
 				}
+			}
+			if record.adminAuthorized != (tc.wantRequestsAdmin && tc.wantNext) {
+				t.Errorf("adminAuthorized audit = %t", record.adminAuthorized)
 			}
 			if nextCalled != tc.wantNext {
 				t.Errorf("next handler called = %t, want %t", nextCalled, tc.wantNext)
@@ -208,15 +254,17 @@ func (f *fakeVerifier) Verify(ctx context.Context, rawToken string) (Identity, e
 }
 
 type fakeAuthorizer struct {
-	err           error
-	called        bool
-	gotIdentity   Identity
-	gotCollection string
+	err              error
+	called           bool
+	gotIdentity      Identity
+	gotCollection    string
+	gotRequestsAdmin bool
 }
 
-func (f *fakeAuthorizer) Authorize(identity Identity, collection string) error {
+func (f *fakeAuthorizer) Authorize(identity Identity, collection string, requestsAdmin bool) error {
 	f.called = true
 	f.gotIdentity = identity
 	f.gotCollection = collection
+	f.gotRequestsAdmin = requestsAdmin
 	return f.err
 }

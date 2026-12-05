@@ -9,16 +9,19 @@ import (
 )
 
 func TestCollectionAuthorizer(t *testing.T) {
-	config, err := group.LoadConfig(filepath.Join("testdata", "ownership.yaml"))
+	ownershipConfig, err := group.LoadConfig(filepath.Join("testdata", "ownership.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	authorizer := NewCollectionAuthorizer(config)
+	const adminGroup = "test-platform-gsm-secrets-owners"
 	testCases := []struct {
-		name       string
-		groups     []string
-		collection string
-		wantAllow  bool
+		name          string
+		groups        []string
+		collection    string
+		requestsAdmin bool
+		noConfig      bool
+		emptyConfig   bool
+		wantAllow     bool
 	}{
 		{name: "owner", groups: []string{"team-a"}, collection: "foo", wantAllow: true},
 		{name: "second collection", groups: []string{"team-a"}, collection: "foo-extra", wantAllow: true},
@@ -45,10 +48,33 @@ func TestCollectionAuthorizer(t *testing.T) {
 		{name: "unclaimed owner", groups: []string{"unclaimed-secrets"}, collection: "orphaned"},
 		{name: "unclaimed membership alone does not grant shared collection", groups: []string{"unclaimed-secrets"}, collection: "shared"},
 		{name: "unrelated claimed group does not grant unclaimed collection", groups: []string{"unclaimed-secrets", "team-a"}, collection: "orphaned"},
+		{name: "missing ownership config", groups: []string{"team-a"}, collection: "foo", noConfig: true},
+		{name: "empty ownership config", groups: []string{"team-a"}, collection: "foo", emptyConfig: true},
+		{name: "admin accesses another team's collection", groups: []string{adminGroup}, collection: "bar", requestsAdmin: true, wantAllow: true},
+		{name: "admin accesses unclaimed collection", groups: []string{adminGroup}, collection: "orphaned", requestsAdmin: true, wantAllow: true},
+		{name: "admin accesses a collection absent from ownership config", groups: []string{adminGroup}, collection: "unknown", requestsAdmin: true, wantAllow: true},
+		{name: "admin membership is exact among other groups", groups: []string{"team-a", adminGroup}, collection: "bar", requestsAdmin: true, wantAllow: true},
+		{name: "admin must explicitly request elevation", groups: []string{adminGroup}, collection: "bar"},
+		{name: "ordinary owner cannot request admin", groups: []string{"team-a"}, collection: "foo", requestsAdmin: true},
+		{name: "no group membership cannot request admin", collection: "bar", requestsAdmin: true},
+		{name: "admin group prefix rejected", groups: []string{"test-platform-gsm"}, collection: "bar", requestsAdmin: true},
+		{name: "admin group suffix rejected", groups: []string{adminGroup + "-other"}, collection: "bar", requestsAdmin: true},
+		{name: "admin group case mismatch rejected", groups: []string{"Test-platform-gsm-secrets-owners"}, collection: "bar", requestsAdmin: true},
+		{name: "empty group does not enable admin", groups: []string{""}, collection: "bar", requestsAdmin: true},
+		{name: "missing config denies admin", groups: []string{adminGroup}, collection: "bar", requestsAdmin: true, noConfig: true},
+		{name: "empty ownership config permits admin", groups: []string{adminGroup}, collection: "bar", requestsAdmin: true, emptyConfig: true, wantAllow: true},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := authorizer.Authorize(Identity{Username: "test-user", Groups: tc.groups}, tc.collection)
+			caseConfig := ownershipConfig
+			if tc.noConfig {
+				caseConfig = nil
+			}
+			if tc.emptyConfig {
+				caseConfig = &group.Config{}
+			}
+			authorizer := NewCollectionAuthorizer(caseConfig)
+			err := authorizer.Authorize(Identity{Username: "test-user", Groups: tc.groups}, tc.collection, tc.requestsAdmin)
 			if tc.wantAllow {
 				if err != nil {
 					t.Fatalf("expected collection access, got %v", err)
@@ -59,15 +85,5 @@ func TestCollectionAuthorizer(t *testing.T) {
 				t.Fatalf("error = %v, want ErrForbidden", err)
 			}
 		})
-	}
-}
-
-func TestCollectionAuthorizerWithoutConfig(t *testing.T) {
-	for _, config := range []*group.Config{nil, {}} {
-		authorizer := NewCollectionAuthorizer(config)
-		err := authorizer.Authorize(Identity{Username: "test-user", Groups: []string{"team-a"}}, "foo")
-		if !errors.Is(err, ErrForbidden) {
-			t.Fatalf("error = %v, want ErrForbidden for missing ownership", err)
-		}
 	}
 }

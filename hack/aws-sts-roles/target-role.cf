@@ -44,6 +44,10 @@ Resources:
         - arn:aws:iam::aws:policy/SecretsManagerReadWrite
         # Lambda full
         - arn:aws:iam::aws:policy/AWSLambda_FullAccess
+        # S3 filesystem mount full access
+        - arn:aws:iam::aws:policy/AmazonS3FilesClientFullAccess
+        # S3 CSI driver
+        - arn:aws:iam::aws:policy/service-role/AmazonS3FilesCSIDriverPolicy
       Policies:
         - PolicyName: ci-provision-compute-networking
           PolicyDocument:

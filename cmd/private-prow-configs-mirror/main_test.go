@@ -8,6 +8,7 @@ import (
 
 	"github.com/ghodss/yaml"
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -183,84 +184,112 @@ func TestInjectPrivateTideOrgContextPolicy(t *testing.T) {
 	}
 }
 
-func TestInjectPrivateReposTideQueries(t *testing.T) {
+func TestMirrorTideQueryRepos(t *testing.T) {
 	testCases := []struct {
-		id          string
-		tideQueries []prowconfig.TideQuery
-		expected    []prowconfig.TideQuery
+		name        string
+		tideQueries []prowconfig.TideQuerySpec
+		expected    []prowconfig.TideQuerySpec
 	}{
 		{
-			id: "no changes expected",
-			tideQueries: []prowconfig.TideQuery{
+			name: "no changes expected",
+			tideQueries: []prowconfig.TideQuerySpec{
 				{
-					IncludedBranches: []string{"release-4.0", "release-4.1"},
-					Labels:           []string{"lgtm", "approved"},
-					MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
-					Repos:            []string{"openshift/anotherRepo1"},
+					TideQueryFragment: prowconfig.TideQueryFragment{
+						IncludedBranches: []string{"release-4.0", "release-4.1"},
+						Labels:           []string{"lgtm", "approved"},
+						MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
+					},
+					Repos: []string{"openshift/anotherRepo1"},
 				},
 				{
-					ExcludedBranches: []string{"release-4.2", "release-4.3"},
-					Labels:           []string{"lgtm", "approved"},
-					MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
-					Repos:            []string{"openshift/anotherRepo2"},
+					TideQueryFragment: prowconfig.TideQueryFragment{
+						ExcludedBranches: []string{"release-4.2", "release-4.3"},
+						Labels:           []string{"lgtm", "approved"},
+						MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
+					},
+					Repos: []string{"openshift/anotherRepo2"},
 				},
 			},
-			expected: []prowconfig.TideQuery{
+			expected: []prowconfig.TideQuerySpec{
 				{
-					IncludedBranches: []string{"release-4.0", "release-4.1"},
-					Labels:           []string{"lgtm", "approved"},
-					MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
-					Repos:            []string{"openshift/anotherRepo1"},
+					TideQueryFragment: prowconfig.TideQueryFragment{
+						IncludedBranches: []string{"release-4.0", "release-4.1"},
+						Labels:           []string{"lgtm", "approved"},
+						MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
+					},
+					Repos: []string{"openshift/anotherRepo1"},
 				},
 				{
-					ExcludedBranches: []string{"release-4.2", "release-4.3"},
-					Labels:           []string{"lgtm", "approved"},
-					MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
-					Repos:            []string{"openshift/anotherRepo2"},
+					TideQueryFragment: prowconfig.TideQueryFragment{
+						ExcludedBranches: []string{"release-4.2", "release-4.3"},
+						Labels:           []string{"lgtm", "approved"},
+						MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
+					},
+					Repos: []string{"openshift/anotherRepo2"},
 				},
 			},
 		},
 		{
-			id: "changes expected",
-			tideQueries: []prowconfig.TideQuery{
+			name: "changes expected",
+			tideQueries: []prowconfig.TideQuerySpec{
 				{
-					IncludedBranches: []string{"release-4.0", "release-4.1"},
-					Labels:           []string{"lgtm", "approved"},
-					MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
-					Repos:            []string{"openshift/testRepo1", "testshift/testRepo3"},
+					TideQueryFragment: prowconfig.TideQueryFragment{
+						IncludedBranches: []string{"release-4.0", "release-4.1"},
+						Labels:           []string{"lgtm", "approved"},
+						MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
+					},
+					Repos: []string{"openshift/testRepo1", "testshift/testRepo3"},
 				},
 				{
-					ExcludedBranches: []string{"release-4.2", "release-4.3"},
-					Labels:           []string{"lgtm", "approved"},
-					MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
-					Repos:            []string{"openshift/anotherRepo2"},
+					TideQueryFragment: prowconfig.TideQueryFragment{
+						ExcludedBranches: []string{"release-4.2", "release-4.3"},
+						Labels:           []string{"lgtm", "approved"},
+						MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
+					},
+					Repos: []string{"openshift/anotherRepo2"},
 				},
 			},
-			expected: []prowconfig.TideQuery{
+			expected: []prowconfig.TideQuerySpec{
 				{
-					IncludedBranches: []string{"release-4.0", "release-4.1"},
-					Labels:           []string{"lgtm", "approved"},
-					MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
+					TideQueryFragment: prowconfig.TideQueryFragment{
+						IncludedBranches: []string{"release-4.0", "release-4.1"},
+						Labels:           []string{"lgtm", "approved"},
+						MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
+					},
 					Repos: []string{
 						"openshift-priv/testRepo1", "openshift-priv/testshift-testRepo3",
 						"openshift/testRepo1", "testshift/testRepo3",
 					},
 				},
 				{
-					ExcludedBranches: []string{"release-4.2", "release-4.3"},
-					Labels:           []string{"lgtm", "approved"},
-					MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
-					Repos:            []string{"openshift/anotherRepo2"},
+					TideQueryFragment: prowconfig.TideQueryFragment{
+						ExcludedBranches: []string{"release-4.2", "release-4.3"},
+						Labels:           []string{"lgtm", "approved"},
+						MissingLabels:    []string{"needs-rebase", "do-not-merge/work-in-progress"},
+					},
+					Repos: []string{"openshift/anotherRepo2"},
 				},
+			},
+		},
+		{
+			name: "drop queries with only stale private repos and keep preset references on the rest",
+			tideQueries: []prowconfig.TideQuerySpec{
+				{Presets: []string{"base"}, Repos: []string{"openshift-priv/stale"}},
+				{Presets: []string{"base"}, Repos: []string{"openshift/testRepo1"}},
+				{Presets: []string{"base"}, Orgs: []string{"another-org"}, Repos: []string{"openshift-priv/stale"}},
+			},
+			expected: []prowconfig.TideQuerySpec{
+				{Presets: []string{"base"}, Repos: []string{"openshift-priv/testRepo1", "openshift/testRepo1"}},
+				{Presets: []string{"base"}, Orgs: []string{"another-org"}, Repos: []string{}},
 			},
 		},
 	}
 
 	for _, tc := range testCases {
-		t.Run(tc.id, func(t *testing.T) {
-			setPrivateReposTideQueries(tc.tideQueries, orgRepos)
-			if !reflect.DeepEqual(tc.tideQueries, tc.expected) {
-				t.Fatal(cmp.Diff(tc.tideQueries, tc.expected))
+		t.Run(tc.name, func(t *testing.T) {
+			actual := mirrorTideQueryRepos(tc.tideQueries, orgRepos)
+			if diff := cmp.Diff(tc.expected, actual); diff != "" {
+				t.Errorf("unexpected result (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -796,10 +825,10 @@ func TestUpdateProwConfigPreservesJobConfig(t *testing.T) {
 		ProwConfig: prowconfig.ProwConfig{
 			Tide: prowconfig.Tide{
 				TideGitHubConfig: prowconfig.TideGitHubConfig{
-					Queries: []prowconfig.TideQuery{
+					Queries: []prowconfig.TideQuerySpec{
 						{
-							Repos:  []string{"openshift/testRepo1"},
-							Labels: []string{"lgtm"},
+							TideQueryFragment: prowconfig.TideQueryFragment{Labels: []string{"lgtm"}},
+							Repos:             []string{"openshift/testRepo1"},
 						},
 					},
 				},
@@ -834,8 +863,8 @@ func TestUpdateProwConfigPreservesJobConfig(t *testing.T) {
 	if err := yaml.Unmarshal(data, &updated); err != nil {
 		t.Fatalf("failed to unmarshal config: %v", err)
 	}
-	if cmp.Diff(original, &updated) != "" {
-		t.Fatalf("original config was modified: %s", cmp.Diff(original, &updated))
+	if diff := cmp.Diff(original, &updated, cmpopts.IgnoreUnexported(prowconfig.TideGitHubConfig{})); diff != "" {
+		t.Fatalf("original config was modified: %s", diff)
 	}
 }
 

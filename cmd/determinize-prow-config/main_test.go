@@ -22,6 +22,34 @@ import (
 	"github.com/openshift/ci-tools/pkg/api/shardprowconfig"
 )
 
+func tideQuerySpecs(queries config.TideQueries) []config.TideQuerySpec {
+	specs := make([]config.TideQuerySpec, 0, len(queries))
+	for _, query := range queries {
+		spec := config.TideQuerySpec{
+			TideQueryFragment: config.TideQueryFragment{
+				Labels:           query.Labels,
+				MissingLabels:    query.MissingLabels,
+				ExcludedBranches: query.ExcludedBranches,
+				IncludedBranches: query.IncludedBranches,
+			},
+			Orgs:          query.Orgs,
+			Repos:         query.Repos,
+			ExcludedRepos: query.ExcludedRepos,
+		}
+		if query.Author != "" {
+			spec.Author = utilpointer.String(query.Author)
+		}
+		if query.Milestone != "" {
+			spec.Milestone = utilpointer.String(query.Milestone)
+		}
+		if query.ReviewApprovedRequired {
+			spec.ReviewApprovedRequired = utilpointer.Bool(true)
+		}
+		specs = append(specs, spec)
+	}
+	return specs
+}
+
 func TestShardProwConfig(t *testing.T) {
 	testCases := []struct {
 		name string
@@ -165,12 +193,12 @@ func TestShardProwConfig(t *testing.T) {
 		},
 		{
 			name: "Tide queries get sharded",
-			in: &config.ProwConfig{Tide: config.Tide{TideGitHubConfig: config.TideGitHubConfig{Queries: config.TideQueries{
+			in: &config.ProwConfig{Tide: config.Tide{TideGitHubConfig: config.TideGitHubConfig{Queries: tideQuerySpecs(config.TideQueries{
 				{Orgs: []string{"openshift", "openshift-priv"}, Repos: []string{"kube-reporting/ghostunnel", "kube-reporting/presto"}, Labels: []string{"lgtm", "approved", "jira/valid-bug"}},
 				{Orgs: []string{"codeready-toolchain", "integr8ly"}, Repos: []string{"containers/buildah", "containers/common"}, Labels: []string{"lgtm", "approved"}},
 				{Orgs: []string{"integr8ly"}, Author: "openshift-bot"},
 				{Repos: []string{"openshift/release"}, Author: "openshift-bot"},
-			}}}},
+			})}}},
 			expectedShardFiles: map[string]string{
 				"codeready-toolchain/_prowconfig.yaml": `tide:
   queries:
@@ -252,6 +280,58 @@ func TestShardProwConfig(t *testing.T) {
 			},
 		},
 		{
+			name: "Tide shards retain preset references and only applicable repo exclusions",
+			in: &config.ProwConfig{Tide: config.Tide{TideGitHubConfig: config.TideGitHubConfig{
+				QueryPresets: []config.TideQueryPreset{
+					{
+						Name:              "base",
+						TideQueryFragment: config.TideQueryFragment{Labels: []string{"lgtm", "approved"}},
+					},
+				},
+				Queries: []config.TideQuerySpec{
+					{
+						Presets:       []string{"base"},
+						Orgs:          []string{"org-a", "org-ab"},
+						Repos:         []string{"org-c/repo"},
+						ExcludedRepos: []string{"org-a/skip"},
+					},
+				},
+			}}},
+			expectedConfig: config.ProwConfig{Tide: config.Tide{TideGitHubConfig: config.TideGitHubConfig{
+				QueryPresets: []config.TideQueryPreset{
+					{
+						Name:              "base",
+						TideQueryFragment: config.TideQueryFragment{Labels: []string{"lgtm", "approved"}},
+					},
+				},
+			}}},
+			expectedShardFiles: map[string]string{
+				"org-a/_prowconfig.yaml": `tide:
+  queries:
+  - excludedRepos:
+    - org-a/skip
+    orgs:
+    - org-a
+    presets:
+    - base
+`,
+				"org-ab/_prowconfig.yaml": `tide:
+  queries:
+  - orgs:
+    - org-ab
+    presets:
+    - base
+`,
+				"org-c/repo/_prowconfig.yaml": `tide:
+  queries:
+  - presets:
+    - base
+    repos:
+    - org-c/repo
+`,
+			},
+		},
+		{
 			name: "Org and repo slack-reporter configs get written out",
 			in: &config.ProwConfig{
 				SlackReporterConfigs: map[string](config.SlackReporter){
@@ -316,9 +396,9 @@ func TestShardProwConfig(t *testing.T) {
 		{
 			name: "Job queue capacities in a supplemental config stay there",
 			in: &config.ProwConfig{
-				Tide: config.Tide{TideGitHubConfig: config.TideGitHubConfig{Queries: config.TideQueries{
+				Tide: config.Tide{TideGitHubConfig: config.TideGitHubConfig{Queries: tideQuerySpecs(config.TideQueries{
 					{Repos: []string{"shiftstack/ci"}, Labels: []string{"lgtm"}},
-				}}},
+				})}},
 				Plank: config.Plank{JobQueueCapacities: config.JobQueueCapacities{
 					"shiftstack-vexxhost": 2,
 				}},
@@ -365,7 +445,7 @@ tide:
 			if err != nil {
 				t.Fatalf("shardProwConfig failed: %v", err)
 			}
-			if diff := cmp.Diff(&tc.expectedConfig, newConfig, cmpopts.EquateEmpty()); diff != "" {
+			if diff := cmp.Diff(&tc.expectedConfig, newConfig, cmpopts.EquateEmpty(), cmpopts.IgnoreUnexported(config.TideGitHubConfig{})); diff != "" {
 				t.Errorf("config with extracted shards differs from expected: %s", diff)
 			}
 
@@ -402,10 +482,6 @@ tide:
 			if err != nil {
 				t.Fatalf("failed to load the old config: %v", err)
 			}
-			oldCOnfigDefaultedAndSerialized, err := yaml.Marshal(oldConfigDefaulted)
-			if err != nil {
-				t.Fatalf("failed to serialize old config after writing and reading it: %v", err)
-			}
 
 			serializedNewConfig, err := yaml.Marshal(newConfig)
 			if err != nil {
@@ -438,7 +514,21 @@ tide:
 			if err != nil {
 				t.Fatalf("failed to get config agent: %v", err)
 			}
-			serializedNewMergedConfig, err := yaml.Marshal(agent.Config())
+			mergedConfig := agent.Config()
+
+			if diff := cmp.Diff(oldConfigDefaulted.Tide.ResolvedQueries(), mergedConfig.Tide.ResolvedQueries()); diff != "" {
+				t.Errorf("after re-reading sharded config, tide queries differ: %s", diff)
+			}
+			// Authored queries are intentionally preserved as written, so the
+			// sharded and original configs only compare equal once the queries
+			// are taken out and compared through their resolved form above.
+			oldConfigDefaulted.Tide.Queries = nil
+			mergedConfig.Tide.Queries = nil
+			oldCOnfigDefaultedAndSerialized, err := yaml.Marshal(oldConfigDefaulted)
+			if err != nil {
+				t.Fatalf("failed to serialize old config after writing and reading it: %v", err)
+			}
+			serializedNewMergedConfig, err := yaml.Marshal(mergedConfig)
 			if err != nil {
 				t.Fatalf("failed to serialize config after merging: %v", err)
 			}

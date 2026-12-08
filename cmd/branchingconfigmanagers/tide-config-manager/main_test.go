@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/afero"
 
 	"k8s.io/apimachinery/pkg/util/sets"
+	utilpointer "k8s.io/utils/pointer"
 	prowconfig "sigs.k8s.io/prow/pkg/config"
 	"sigs.k8s.io/yaml"
 
@@ -18,17 +19,47 @@ import (
 	"github.com/openshift/ci-tools/pkg/config"
 )
 
+func tideQuerySpecs(queries prowconfig.TideQueries) []prowconfig.TideQuerySpec {
+	specs := make([]prowconfig.TideQuerySpec, 0, len(queries))
+	for _, query := range queries {
+		spec := prowconfig.TideQuerySpec{
+			TideQueryFragment: prowconfig.TideQueryFragment{
+				Labels:           query.Labels,
+				MissingLabels:    query.MissingLabels,
+				ExcludedBranches: query.ExcludedBranches,
+				IncludedBranches: query.IncludedBranches,
+			},
+			Orgs:          query.Orgs,
+			Repos:         query.Repos,
+			ExcludedRepos: query.ExcludedRepos,
+		}
+		if query.Author != "" {
+			spec.Author = utilpointer.String(query.Author)
+		}
+		if query.Milestone != "" {
+			spec.Milestone = utilpointer.String(query.Milestone)
+		}
+		if query.ReviewApprovedRequired {
+			spec.ReviewApprovedRequired = utilpointer.Bool(true)
+		}
+		specs = append(specs, spec)
+	}
+	return specs
+}
+
 func prepareProwConfig(repos, labels, branches []string) string {
 	return prepareProwConfigWithExcludedBranches(repos, labels, branches, []string{})
 }
 
 func prepareProwConfigWithExcludedBranches(repos, labels, branches, excludedBranches []string) string {
-	config := &shardprowconfig.ProwConfigWithPointers{Tide: &shardprowconfig.TideConfig{Queries: prowconfig.TideQueries{
+	config := &shardprowconfig.ProwConfigWithPointers{Tide: &shardprowconfig.TideConfig{Queries: []prowconfig.TideQuerySpec{
 		{
-			Repos:            repos,
-			Labels:           labels,
-			IncludedBranches: branches,
-			ExcludedBranches: excludedBranches,
+			TideQueryFragment: prowconfig.TideQueryFragment{
+				Labels:           labels,
+				IncludedBranches: branches,
+				ExcludedBranches: excludedBranches,
+			},
+			Repos: repos,
 		},
 	}}}
 	bytes, err := yaml.Marshal(config)
@@ -36,6 +67,15 @@ func prepareProwConfigWithExcludedBranches(repos, labels, branches, excludedBran
 		panic("Error marshaling prow config for comparison")
 	}
 	return string(bytes)
+}
+
+func tideQuerySpec(labels, includedBranches []string) *prowconfig.TideQuerySpec {
+	return &prowconfig.TideQuerySpec{
+		TideQueryFragment: prowconfig.TideQueryFragment{
+			Labels:           labels,
+			IncludedBranches: includedBranches,
+		},
+	}
 }
 
 func TestReconcile(t *testing.T) {
@@ -58,13 +98,13 @@ func TestReconcile(t *testing.T) {
 			name: "acknowledge-critical-fixes-only added during special event: ackCriticalFixes",
 			args: args{
 				event: ackCriticalFixes,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:            repos,
 						Labels:           []string{"lgtm", "approved"},
 						IncludedBranches: []string{"main", "master"},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -74,13 +114,13 @@ func TestReconcile(t *testing.T) {
 			name: "acknowledge-critical-fixes-only removed during special event: revertCriticalFixes",
 			args: args{
 				event: revertCriticalFixes,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:            repos,
 						Labels:           []string{"lgtm", "approved", ackCriticalFixes},
 						IncludedBranches: []string{"main", "master"},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -90,13 +130,13 @@ func TestReconcile(t *testing.T) {
 			name: "staff-eng-approved replaced by backport-risk-assesed during branching",
 			args: args{
 				event: branching,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:            repos,
 						Labels:           []string{staffEngApproved},
 						IncludedBranches: []string{"openshift-4.9", "release-4.9"},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -106,13 +146,13 @@ func TestReconcile(t *testing.T) {
 			name: "staff-eng-approved replaced by backport-risk-assesed during branching - for release",
 			args: args{
 				event: branching,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:            repos,
 						Labels:           []string{staffEngApproved},
 						IncludedBranches: []string{"release-4.9"},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -122,13 +162,13 @@ func TestReconcile(t *testing.T) {
 			name: "staff-eng-approved added with backport-risk-assesed prserved pre GA",
 			args: args{
 				event: preGeneralAvailability,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:            repos,
 						Labels:           []string{backportRiskAssessed},
 						IncludedBranches: []string{"openshift-4.9", "release-4.9"},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -138,13 +178,13 @@ func TestReconcile(t *testing.T) {
 			name: "staff-eng-approved added with backport-risk-assesed prserved pre GA - only openshift",
 			args: args{
 				event: preGeneralAvailability,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:            repos,
 						Labels:           []string{backportRiskAssessed},
 						IncludedBranches: []string{"openshift-4.9"},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -154,13 +194,13 @@ func TestReconcile(t *testing.T) {
 			name: "staff-eng-approved changes current to future during GA",
 			args: args{
 				event: GeneralAvailability,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:            repos,
 						Labels:           []string{staffEngApproved, backportRiskAssessed},
 						IncludedBranches: []string{"openshift-4.9", "release-4.9"},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -170,13 +210,13 @@ func TestReconcile(t *testing.T) {
 			name: "staff-eng-approved changes current to future during GA",
 			args: args{
 				event: GeneralAvailability,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:            repos,
 						Labels:           []string{staffEngApproved},
 						IncludedBranches: []string{"openshift-4.9", "release-4.9"},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -186,12 +226,12 @@ func TestReconcile(t *testing.T) {
 			name: "past release excluded branches complemented with current and future during GA",
 			args: args{
 				event: GeneralAvailability,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:            repos,
 						ExcludedBranches: []string{"openshift-4.8", "release-4.8"},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -205,13 +245,13 @@ func TestReconcile(t *testing.T) {
 			name: "no label change during branching - more than 2 branches",
 			args: args{
 				event: branching,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:            repos,
 						Labels:           []string{staffEngApproved},
 						IncludedBranches: []string{"openshift-4.9", "release-4.9", "main"},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -221,13 +261,13 @@ func TestReconcile(t *testing.T) {
 			name: "no label change during branching - non-current version branches",
 			args: args{
 				event: branching,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:            repos,
 						Labels:           []string{staffEngApproved},
 						IncludedBranches: []string{"openshift-4.8", "release-4.8"},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -237,12 +277,12 @@ func TestReconcile(t *testing.T) {
 			name: "no label change during branching - empty branches",
 			args: args{
 				event: branching,
-				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: prowconfig.TideQueries{
+				config: &prowconfig.ProwConfig{Tide: prowconfig.Tide{TideGitHubConfig: prowconfig.TideGitHubConfig{Queries: tideQuerySpecs(prowconfig.TideQueries{
 					{
 						Repos:  repos,
 						Labels: []string{staffEngApproved},
 					},
-				}}}},
+				})}}},
 			},
 			wantErr: false,
 			expectedShardFiles: map[string]string{
@@ -438,117 +478,87 @@ func TestVerifiedEventModifyQuery(t *testing.T) {
 		optInRepos     []string
 		optOutRepos    []string
 		repo           string
-		query          *prowconfig.TideQuery
+		query          *prowconfig.TideQuerySpec
 		expectedLabels []string
 	}{
 		{
-			name:        "adds verified label for opt-in repo on main branch",
-			optInRepos:  []string{"openshift/dummy"},
-			optOutRepos: []string{},
-			repo:        "openshift/dummy",
-			query: &prowconfig.TideQuery{
-				Labels:           []string{"lgtm", "approved"},
-				IncludedBranches: []string{"main"},
-			},
+			name:           "adds verified label for opt-in repo on main branch",
+			optInRepos:     []string{"openshift/dummy"},
+			optOutRepos:    []string{},
+			repo:           "openshift/dummy",
+			query:          tideQuerySpec([]string{"lgtm", "approved"}, []string{"main"}),
 			expectedLabels: []string{"approved", "lgtm", "verified"},
 		},
 		{
-			name:        "adds verified label for opt-in repo on master branch",
-			optInRepos:  []string{"openshift/dummy"},
-			optOutRepos: []string{},
-			repo:        "openshift/dummy",
-			query: &prowconfig.TideQuery{
-				Labels:           []string{"lgtm", "approved"},
-				IncludedBranches: []string{"master"},
-			},
+			name:           "adds verified label for opt-in repo on master branch",
+			optInRepos:     []string{"openshift/dummy"},
+			optOutRepos:    []string{},
+			repo:           "openshift/dummy",
+			query:          tideQuerySpec([]string{"lgtm", "approved"}, []string{"master"}),
 			expectedLabels: []string{"approved", "lgtm", "verified"},
 		},
 		{
-			name:        "does not add verified label for non-main/master branch",
-			optInRepos:  []string{"openshift/dummy"},
-			optOutRepos: []string{},
-			repo:        "openshift/dummy",
-			query: &prowconfig.TideQuery{
-				Labels:           []string{"lgtm", "approved"},
-				IncludedBranches: []string{"feature-branch"},
-			},
+			name:           "does not add verified label for non-main/master branch",
+			optInRepos:     []string{"openshift/dummy"},
+			optOutRepos:    []string{},
+			repo:           "openshift/dummy",
+			query:          tideQuerySpec([]string{"lgtm", "approved"}, []string{"feature-branch"}),
 			expectedLabels: []string{"approved", "lgtm"},
 		},
 		{
-			name:        "does not add verified label for repo not in opt-in",
-			optInRepos:  []string{"openshift/other"},
-			optOutRepos: []string{},
-			repo:        "openshift/dummy",
-			query: &prowconfig.TideQuery{
-				Labels:           []string{"lgtm", "approved"},
-				IncludedBranches: []string{"main"},
-			},
+			name:           "does not add verified label for repo not in opt-in",
+			optInRepos:     []string{"openshift/other"},
+			optOutRepos:    []string{},
+			repo:           "openshift/dummy",
+			query:          tideQuerySpec([]string{"lgtm", "approved"}, []string{"main"}),
 			expectedLabels: []string{"approved", "lgtm"},
 		},
 		{
-			name:        "does not add verified label for opt-out repo",
-			optInRepos:  []string{"openshift/dummy"},
-			optOutRepos: []string{"openshift/dummy"},
-			repo:        "openshift/dummy",
-			query: &prowconfig.TideQuery{
-				Labels:           []string{"lgtm", "approved"},
-				IncludedBranches: []string{"main"},
-			},
+			name:           "does not add verified label for opt-out repo",
+			optInRepos:     []string{"openshift/dummy"},
+			optOutRepos:    []string{"openshift/dummy"},
+			repo:           "openshift/dummy",
+			query:          tideQuerySpec([]string{"lgtm", "approved"}, []string{"main"}),
 			expectedLabels: []string{"approved", "lgtm"},
 		},
 		{
-			name:        "adds verified label for release-4.x branch",
-			optInRepos:  []string{"openshift/dummy"},
-			optOutRepos: []string{},
-			repo:        "openshift/dummy",
-			query: &prowconfig.TideQuery{
-				Labels:           []string{"lgtm", "approved"},
-				IncludedBranches: []string{"release-4.9"},
-			},
+			name:           "adds verified label for release-4.x branch",
+			optInRepos:     []string{"openshift/dummy"},
+			optOutRepos:    []string{},
+			repo:           "openshift/dummy",
+			query:          tideQuerySpec([]string{"lgtm", "approved"}, []string{"release-4.9"}),
 			expectedLabels: []string{"approved", "lgtm", "verified"},
 		},
 		{
-			name:        "adds verified label for openshift-4.x branch",
-			optInRepos:  []string{"openshift/dummy"},
-			optOutRepos: []string{},
-			repo:        "openshift/dummy",
-			query: &prowconfig.TideQuery{
-				Labels:           []string{"lgtm", "approved"},
-				IncludedBranches: []string{"openshift-4.10"},
-			},
+			name:           "adds verified label for openshift-4.x branch",
+			optInRepos:     []string{"openshift/dummy"},
+			optOutRepos:    []string{},
+			repo:           "openshift/dummy",
+			query:          tideQuerySpec([]string{"lgtm", "approved"}, []string{"openshift-4.10"}),
 			expectedLabels: []string{"approved", "lgtm", "verified"},
 		},
 		{
-			name:        "adds verified label for multiple versioned branches",
-			optInRepos:  []string{"openshift/dummy"},
-			optOutRepos: []string{},
-			repo:        "openshift/dummy",
-			query: &prowconfig.TideQuery{
-				Labels:           []string{"lgtm", "approved"},
-				IncludedBranches: []string{"release-4.9", "openshift-4.10"},
-			},
+			name:           "adds verified label for multiple versioned branches",
+			optInRepos:     []string{"openshift/dummy"},
+			optOutRepos:    []string{},
+			repo:           "openshift/dummy",
+			query:          tideQuerySpec([]string{"lgtm", "approved"}, []string{"release-4.9", "openshift-4.10"}),
 			expectedLabels: []string{"approved", "lgtm", "verified"},
 		},
 		{
-			name:        "does not add verified label for non-versioned release branch",
-			optInRepos:  []string{"openshift/dummy"},
-			optOutRepos: []string{},
-			repo:        "openshift/dummy",
-			query: &prowconfig.TideQuery{
-				Labels:           []string{"lgtm", "approved"},
-				IncludedBranches: []string{"release-v4.9"},
-			},
+			name:           "does not add verified label for non-versioned release branch",
+			optInRepos:     []string{"openshift/dummy"},
+			optOutRepos:    []string{},
+			repo:           "openshift/dummy",
+			query:          tideQuerySpec([]string{"lgtm", "approved"}, []string{"release-v4.9"}),
 			expectedLabels: []string{"approved", "lgtm"},
 		},
 		{
-			name:        "does not add verified label for invalid version branch",
-			optInRepos:  []string{"openshift/dummy"},
-			optOutRepos: []string{},
-			repo:        "openshift/dummy",
-			query: &prowconfig.TideQuery{
-				Labels:           []string{"lgtm", "approved"},
-				IncludedBranches: []string{"release-4.abc"},
-			},
+			name:           "does not add verified label for invalid version branch",
+			optInRepos:     []string{"openshift/dummy"},
+			optOutRepos:    []string{},
+			repo:           "openshift/dummy",
+			query:          tideQuerySpec([]string{"lgtm", "approved"}, []string{"release-4.abc"}),
 			expectedLabels: []string{"approved", "lgtm"},
 		},
 	}

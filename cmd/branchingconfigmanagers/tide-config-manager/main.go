@@ -152,7 +152,7 @@ func newAckCriticalFixesEvent(repos []string, delegate *sharedDataDelegate) ackC
 	}
 }
 
-func (acfe ackCriticalFixesEvent) ModifyQuery(q *prowconfig.TideQuery, repo string) {
+func (acfe ackCriticalFixesEvent) ModifyQuery(q *prowconfig.TideQuerySpec, repo string) {
 	reqLabels := sets.New[string](q.Labels...)
 	branches := sets.New[string](q.IncludedBranches...)
 
@@ -175,7 +175,7 @@ func newRevertCriticalFixesEvent(delegate *sharedDataDelegate) revertCriticalFix
 	}
 }
 
-func (rcfe revertCriticalFixesEvent) ModifyQuery(q *prowconfig.TideQuery, repo string) {
+func (rcfe revertCriticalFixesEvent) ModifyQuery(q *prowconfig.TideQuerySpec, repo string) {
 	reqLabels := sets.New[string](q.Labels...)
 	branches := sets.New[string](q.IncludedBranches...)
 
@@ -200,7 +200,7 @@ func newBranchingDayEvent(current string, delegate *sharedDataDelegate) branchin
 	}
 }
 
-func (bde branchingDayEvent) ModifyQuery(q *prowconfig.TideQuery, repo string) {
+func (bde branchingDayEvent) ModifyQuery(q *prowconfig.TideQuerySpec, repo string) {
 	reqLabels := sets.New[string](q.Labels...)
 	branches := sets.New[string](q.IncludedBranches...)
 
@@ -230,7 +230,7 @@ func newPreGeneralAvailability(current string, delegate *sharedDataDelegate) pre
 	}
 }
 
-func (pga preGeneralAvailabilityEvent) ModifyQuery(q *prowconfig.TideQuery, repo string) {
+func (pga preGeneralAvailabilityEvent) ModifyQuery(q *prowconfig.TideQuerySpec, repo string) {
 	reqLabels := sets.New[string](q.Labels...)
 	branches := sets.New[string](q.IncludedBranches...)
 
@@ -300,7 +300,7 @@ func newGeneralAvailabilityEvent(past, current, future string, repos excludedRep
 	}
 }
 
-func (gae generalAvailabilityEvent) ModifyQuery(q *prowconfig.TideQuery, repo string) {
+func (gae generalAvailabilityEvent) ModifyQuery(q *prowconfig.TideQuerySpec, repo string) {
 	gae.deleteBackportRiskAssesedLabels(q)
 	gae.ensureStaffEngApprovedLabel(q)
 	gae.overrideExcludedBranches(q)
@@ -308,7 +308,7 @@ func (gae generalAvailabilityEvent) ModifyQuery(q *prowconfig.TideQuery, repo st
 
 func (gae generalAvailabilityEvent) GetDataFromProwConfig(*prowconfig.ProwConfig) {}
 
-func (gae *generalAvailabilityEvent) deleteBackportRiskAssesedLabels(q *prowconfig.TideQuery) {
+func (gae *generalAvailabilityEvent) deleteBackportRiskAssesedLabels(q *prowconfig.TideQuerySpec) {
 	reqLabels := sets.New[string](q.Labels...)
 	branches := sets.New[string](q.IncludedBranches...)
 
@@ -320,7 +320,7 @@ func (gae *generalAvailabilityEvent) deleteBackportRiskAssesedLabels(q *prowconf
 	q.Labels = sets.List(reqLabels)
 }
 
-func (gae *generalAvailabilityEvent) ensureStaffEngApprovedLabel(q *prowconfig.TideQuery) {
+func (gae *generalAvailabilityEvent) ensureStaffEngApprovedLabel(q *prowconfig.TideQuerySpec) {
 	reqLabels := sets.New[string](q.Labels...)
 	branches := sets.New[string](q.IncludedBranches...)
 
@@ -341,7 +341,7 @@ func (gae *generalAvailabilityEvent) ensureStaffEngApprovedLabel(q *prowconfig.T
 	q.IncludedBranches = sets.List(branches)
 }
 
-func (gae *generalAvailabilityEvent) overrideExcludedBranches(q *prowconfig.TideQuery) {
+func (gae *generalAvailabilityEvent) overrideExcludedBranches(q *prowconfig.TideQuerySpec) {
 	branches := sets.New[string](q.ExcludedBranches...)
 	if branches.Has(gae.releasePast) {
 		branches.Insert(gae.releaseCurrent)
@@ -458,7 +458,7 @@ func readRepoListYAML(filePath string) ([]string, error) {
 	return repos, nil
 }
 
-func (ve *verifiedEvent) ModifyQuery(q *prowconfig.TideQuery, repo string) {
+func (ve *verifiedEvent) ModifyQuery(q *prowconfig.TideQuerySpec, repo string) {
 	reqLabels := sets.New[string](q.Labels...)
 	branches := sets.New[string](q.IncludedBranches...)
 

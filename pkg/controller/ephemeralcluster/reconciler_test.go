@@ -462,16 +462,15 @@ func TestReconcileCreateProwJob(t *testing.T) {
 			},
 			prowConfig: &prowconfig.Config{
 				JobConfig: prowconfig.JobConfig{
-					Presets: []prowconfig.Preset{{
-						Volumes: []corev1.Volume{{
-							Name: "boskos",
-						}},
-					}},
+					Presets: []prowconfig.Preset{
+						{Volumes: []corev1.Volume{{Name: "preset-conflict"}}},
+						{Volumes: []corev1.Volume{{Name: "preset-conflict"}}},
+					},
 				},
 			},
 			req:     reconcile.Request{NamespacedName: types.NamespacedName{Namespace: "ns", Name: "ec"}},
 			wantRes: reconcile.Result{},
-			wantErr: errors.New("terminal error: default periodic: job periodic-ci-org-repo-branch-cluster-provisioning failed to merge presets for podspec: volume duplicated in pod spec: boskos"),
+			wantErr: errors.New("terminal error: default periodic: job periodic-ci-org-repo-branch-cluster-provisioning failed to merge presets for podspec: volume duplicated in pod spec: preset-conflict"),
 			wantPhaseTransitionsCounter: []metric{{
 				Counter: &counter{
 					Labels: map[string]string{

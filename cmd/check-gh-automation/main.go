@@ -133,8 +133,6 @@ func main() {
 	if err != nil {
 		logger.Fatalf("error loading prow config: %v", err)
 	}
-	tideQueries := prowAgent.Config().Tide.Queries.QueryMap()
-
 	var pluginAgent *plugins.ConfigAgent
 	if o.pluginConfig.PluginConfigPath != "" {
 		logger.Infof("Loading plugin configuration from: %s", o.pluginConfig.PluginConfigPath)
@@ -166,7 +164,7 @@ func main() {
 		}
 	}
 	cache := newMembershipCache(client)
-	failing := checkRepos(repos, o.bots.Strings(), o.appName, o.ignore.StringSet(), appCheckMode(o.appCheckMode), o.checkBranchProtection, configs, client, cache, logger, pluginAgent, tideQueries, prowAgent)
+	failing := checkRepos(repos, o.bots.Strings(), o.appName, o.ignore.StringSet(), appCheckMode(o.appCheckMode), o.checkBranchProtection, configs, client, cache, logger, pluginAgent, prowAgent.Config())
 
 	if len(failing) > 0 {
 		if o.warnOnly {
@@ -206,8 +204,10 @@ func filterByOrg(repos []string, onlyOrgs sets.Set[string]) []string {
 	return filtered
 }
 
-func checkRepos(repos []string, bots []string, appName string, ignore sets.Set[string], mode appCheckMode, checkBranchProtection bool, configs *config.ReleaseRepoConfig, client automationClient, cache *membershipCache, logger *logrus.Entry, pluginAgent *plugins.ConfigAgent, tideQueries *prowconfig.QueryMap, prowAgent *prowconfig.Agent) []string {
+// checkRepos returns the repositories that fail the configured GitHub automation checks.
+func checkRepos(repos []string, bots []string, appName string, ignore sets.Set[string], mode appCheckMode, checkBranchProtection bool, configs *config.ReleaseRepoConfig, client automationClient, cache *membershipCache, logger *logrus.Entry, pluginAgent *plugins.ConfigAgent, prowConfig *prowconfig.Config) []string {
 	logger.Infof("checking %d repo(s): %s", len(repos), strings.Join(repos, ", "))
+	tideQueries := prowConfig.Tide.ResolvedQueries().QueryMap()
 	failing := sets.New[string]()
 	var errs []error
 repoLoop:
@@ -290,7 +290,7 @@ repoLoop:
 		}
 
 		if checkBranchProtection {
-			orgConfig := prowAgent.Config().BranchProtection.GetOrg(org)
+			orgConfig := prowConfig.BranchProtection.GetOrg(org)
 			branchProtectionEnabled := true // By default, it is turned on in absence of configuration stating otherwise
 			if orgConfig != nil {
 				unmanagedOrgLevel := orgConfig.Policy.Unmanaged

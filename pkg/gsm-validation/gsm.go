@@ -38,6 +38,9 @@ var (
 	collectionRegexp = regexp.MustCompile(CollectionRegex)
 	groupRegexp      = regexp.MustCompile(GroupRegex)
 	secretNameRegexp = regexp.MustCompile(SecretNameRegex)
+	// secretPathGroupRegexp matches slash-separated group segments in which every underscore
+	// is surrounded by letters, digits, or hyphens.
+	secretPathGroupRegexp = regexp.MustCompile(`^[a-zA-Z0-9-]+(_[a-zA-Z0-9-]+)*(/[a-zA-Z0-9-]+(_[a-zA-Z0-9-]+)*)*$`)
 )
 
 // ValidateCollectionName validates whether the collection string isn't malformed
@@ -105,6 +108,7 @@ func ValidateSecretName(secretName string) bool {
 }
 
 // ParseSecretPath returns the group and field of a group/field path in collection.
+// The group follows the secret-manager CLI rules, so it accepts every group the CLI can create.
 // ok is false if the collection, group, or field is invalid, or if the resulting GSM secret
 // name exceeds GcpMaxNameLength.
 // For example, collection="team" and path="aws/prod/password" return group="aws/prod" and
@@ -115,7 +119,7 @@ func ParseSecretPath(collection, path string) (group, field string, ok bool) {
 		return "", "", false
 	}
 	group, field = path[:separator], path[separator+1:]
-	if !ValidateGroupName(group) || !ValidateSecretName(field) {
+	if !validateSecretPathGroup(group) || !ValidateSecretName(field) {
 		return "", "", false
 	}
 	nameLength := len(collection) + len(CollectionSecretDelimiter) + len(strings.ReplaceAll(path, "/", CollectionSecretDelimiter))
@@ -123,6 +127,14 @@ func ParseSecretPath(collection, path string) (group, field string, ok bool) {
 		return "", "", false
 	}
 	return group, field, true
+}
+
+// validateSecretPathGroup reports whether group is valid under the secret-manager CLI rules.
+func validateSecretPathGroup(group string) bool {
+	if strings.HasPrefix(group, "-") && !strings.HasPrefix(group, DotReplacementString) {
+		return false
+	}
+	return secretPathGroupRegexp.MatchString(group)
 }
 
 // NormalizeName replaces forbidden characters in names with safe replacements.

@@ -370,6 +370,11 @@ func TestGSMClientDelete(t *testing.T) {
 			wantRequest: passwordSecret,
 		},
 		{
+			name:        "CLI-created group ending with a hyphen is deleted",
+			path:        "aws-/key",
+			wantRequest: "projects/test-project/secrets/team__aws-__key",
+		},
+		{
 			name:    "malformed path makes no Google call",
 			path:    "aws//password",
 			wantErr: ErrInvalidSecretPath,

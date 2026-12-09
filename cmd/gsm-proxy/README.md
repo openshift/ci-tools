@@ -1,16 +1,17 @@
 # GSM proxy
 
-`gsm-proxy` provides endpoints to list secret names and describe secret metadata in
-Google Secret Manager collections owned by the user's Rover groups. The secret-manager CLI
-uses the list endpoint; CLI integration with the describe endpoint is planned.
+`gsm-proxy` provides endpoints to list secret names, describe secret metadata, and delete secrets in
+Google Secret Manager collections. The secret-manager CLI uses these endpoints to manage
+secrets without direct Google credentials for those operations.
 
 ## Access
 
 Users authenticate through Red Hat SSO via Dex. Requests carry a Dex bearer token for the
 `gsm-cli` client. Collection ownership is defined in the release repository's
 [`core-services/sync-rover-groups/_config.yaml`](https://github.com/openshift/release/blob/main/core-services/sync-rover-groups/_config.yaml)
-and reloaded when it changes. The proxy uses its own Google service account to access GSM
-and logs requests for auditing.
+and reloaded when it changes. Requests require collection ownership unless an authorized
+Rover admin explicitly opts in with `GSM-Admin: true`. The proxy uses its own Google service
+account to access GSM and logs requests for auditing.
 
 ## Authentication flow
 
@@ -23,7 +24,7 @@ sequenceDiagram
     participant Proxy as GSM proxy
     participant GSM as Google Secret Manager
 
-    Note over CLI,SSO: Login (planned CLI integration)
+    Note over CLI,SSO: Login
     CLI->>Browser: Open authorization URL with state and PKCE S256 challenge
     Browser->>Dex: Authorize client gsm-cli
     Dex-->>Browser: Redirect to Red Hat SSO
@@ -69,7 +70,7 @@ sequenceDiagram
 | POST | `/api/v1/collections/{collection}/secrets` | Create a secret with an initial value and metadata | Planned |
 | PUT | `/api/v1/collections/{collection}/secrets/{path...}` | Replace a secret's value, preserving metadata | Planned |
 | PATCH | `/api/v1/collections/{collection}/secrets/{path...}` | Update a secret's metadata | Planned |
-| DELETE | `/api/v1/collections/{collection}/secrets/{path...}` | Delete a secret | Planned |
+| DELETE | `/api/v1/collections/{collection}/secrets/{path...}` | Delete a secret | Available |
 
 `GET /healthz` provides a health check without authentication.
 
@@ -80,9 +81,8 @@ configure two replicas in the `ci` namespace on `core-ci`, exposed at
 `https://gsm-proxy.ci.openshift.org` through a reencrypt ingress.
 
 The pods mount the ownership ConfigMap, Google service-account credentials, and a TLS serving
-certificate. The Google service account needs only `secretmanager.secrets.list` and
-`secretmanager.secrets.get`; it must not be able to read secret payloads
-(`secretmanager.versions.access`) or modify secrets.
+certificate.
+The service account must not be able to read secret payloads (`secretmanager.versions.access`).
 
 ## Known limitations
 

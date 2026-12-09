@@ -25,6 +25,14 @@ func recordAuditUsername(ctx context.Context, username string) {
 	}
 }
 
+// recordAuditAdminAuthorized stores whether admin access was authorized for the request's audit log line.
+// It does nothing when the request is not wrapped by Audit.
+func recordAuditAdminAuthorized(ctx context.Context, authorized bool) {
+	if record, ok := ctx.Value(auditRecordContextKey{}).(*auditRecord); ok {
+		record.adminAuthorized = authorized
+	}
+}
+
 // statusRecorder remembers the status code written by the wrapped handler.
 type statusRecorder struct {
 	http.ResponseWriter

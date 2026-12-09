@@ -60,9 +60,7 @@ func RequireCollectionAccess(verifier TokenVerifier, authorizer Authorizer, logg
 			return
 		}
 
-		if record, ok := r.Context().Value(auditRecordContextKey{}).(*auditRecord); ok {
-			record.adminAuthorized = requestsAdmin
-		}
+		recordAuditAdminAuthorized(r.Context(), requestsAdmin)
 		ctx := context.WithValue(r.Context(), identityContextKey{}, identity)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

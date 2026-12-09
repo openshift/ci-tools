@@ -108,7 +108,7 @@ func TestAudit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, hook := logrustest.NewNullLogger()
 			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				r.Context().Value(auditRecordContextKey{}).(*auditRecord).adminAuthorized = tc.adminAuthorized
+				recordAuditAdminAuthorized(r.Context(), tc.adminAuthorized)
 				if tc.username != "" {
 					recordAuditUsername(r.Context(), tc.username)
 				}

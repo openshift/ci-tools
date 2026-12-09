@@ -10,7 +10,7 @@ import (
 )
 
 // adminRoverGroup identifies the Rover group allowed to request cross-collection access.
-// it should be the same rover group owning the test-platform-infra collection in GSM.
+// It should be the same rover group owning the test-platform-infra collection in GSM.
 const adminRoverGroup = "test-platform-gsm-secrets-owners"
 
 // ErrForbidden is returned when the caller may not access a collection.

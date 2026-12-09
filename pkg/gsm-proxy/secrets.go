@@ -105,15 +105,11 @@ func (c *GSMClient) List(ctx context.Context, collection string) ([]string, erro
 // Describe returns the metadata for the secret defined by collection and path.
 // It returns ErrInvalidSecretPath if path is malformed or identifies a reserved secret.
 func (c *GSMClient) Describe(ctx context.Context, collection, path string) (SecretDescription, error) {
-	group, field, ok := gsmvalidation.ParseSecretPath(collection, path)
-	if !ok {
-		return SecretDescription{}, ErrInvalidSecretPath
+	name, err := c.secretResourceName(collection, path)
+	if err != nil {
+		return SecretDescription{}, err
 	}
-	name := gsmsecrets.GetGSMSecretName(collection, group, field)
-	if gsmsecrets.ClassifySecret(name) != gsmsecrets.SecretTypeGeneric {
-		return SecretDescription{}, ErrInvalidSecretPath
-	}
-	secret, err := c.client.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: c.parent + "/secrets/" + name})
+	secret, err := c.client.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: name})
 	if err != nil {
 		return SecretDescription{}, fmt.Errorf("failed to describe secret: %w", err)
 	}
@@ -129,4 +125,31 @@ func (c *GSMClient) Describe(ctx context.Context, collection, path string) (Secr
 		result.CreateTime = &created
 	}
 	return result, nil
+}
+
+// Delete permanently removes the secret defined by collection and path.
+func (c *GSMClient) Delete(ctx context.Context, collection, path string) error {
+	name, err := c.secretResourceName(collection, path)
+	if err != nil {
+		return err
+	}
+	if err := c.client.DeleteSecret(ctx, &secretmanagerpb.DeleteSecretRequest{Name: name}); err != nil {
+		return fmt.Errorf("failed to delete secret: %w", err)
+	}
+	return nil
+}
+
+// secretResourceName returns the GSM resource name for a valid, non-reserved collection secret.
+// For example, in project "test-project", collection "team" and path "aws/prod/password"
+// resolves to "projects/test-project/secrets/team__aws__prod__password".
+func (c *GSMClient) secretResourceName(collection, path string) (string, error) {
+	group, field, ok := gsmvalidation.ParseSecretPath(collection, path)
+	if !ok {
+		return "", ErrInvalidSecretPath
+	}
+	name := gsmsecrets.GetGSMSecretName(collection, group, field)
+	if gsmsecrets.ClassifySecret(name) != gsmsecrets.SecretTypeGeneric {
+		return "", ErrInvalidSecretPath
+	}
+	return c.parent + "/secrets/" + name, nil
 }

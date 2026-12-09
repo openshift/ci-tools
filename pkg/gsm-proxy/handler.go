@@ -19,6 +19,8 @@ const (
 	ListSecretsAction     = "list-secrets"
 	DescribeSecretPattern = "GET /api/v1/collections/{collection}/secrets/{path...}"
 	DescribeSecretAction  = "describe-secret"
+	DeleteSecretPattern   = "DELETE /api/v1/collections/{collection}/secrets/{path...}"
+	DeleteSecretAction    = "delete-secret"
 )
 
 // Route is a collection endpoint: a ServeMux pattern containing a {collection} path
@@ -63,6 +65,12 @@ type DescribeSecretHandler struct {
 	Log      *logrus.Entry
 }
 
+// DeleteSecretHandler deletes one secret. It must be registered as a Route through NewServeMux.
+type DeleteSecretHandler struct {
+	Delete func(context.Context, string, string) error
+	Log    *logrus.Entry
+}
+
 // NewServeMux returns an HTTP handler that passes each request to the matching route's handler.
 func NewServeMux(verifier TokenVerifier, authorizer Authorizer, logger *logrus.Entry, routes ...Route) *http.ServeMux {
 	mux := http.NewServeMux()
@@ -98,6 +106,15 @@ func (h *DescribeSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, description)
+}
+
+// ServeHTTP deletes the secret identified by the request's collection and path.
+func (h *DeleteSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if err := h.Delete(r.Context(), r.PathValue("collection"), r.PathValue("path")); err != nil {
+		writeSecretError(w, err, h.Log)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // writeSecretError writes the fixed error response for an error returned by a secret operation:

@@ -21,7 +21,6 @@ import (
 )
 
 func TestNewServeMux(t *testing.T) {
-	const deletePattern = "DELETE /api/v1/collections/{collection}/secrets/{secret}"
 	testCases := []struct {
 		name        string
 		method      string
@@ -92,21 +91,21 @@ func TestNewServeMux(t *testing.T) {
 			wantAudit:   logrus.Fields{"action": DescribeSecretAction, "collection": "acm-qe", "user": "test-user", "status": http.StatusNoContent, "outcome": "success"},
 		},
 		{
-			name:        "each route is audited with its own action",
+			name:        "authorized caller reaches the delete route with a nested path",
 			method:      http.MethodDelete,
-			path:        "/api/v1/collections/acm-qe/secrets/aws",
+			path:        "/api/v1/collections/acm-qe/secrets/aws/prod/key",
 			header:      "Bearer good",
 			wantStatus:  http.StatusNoContent,
 			wantHandler: "delete",
-			wantAudit:   logrus.Fields{"action": "delete-secret", "collection": "acm-qe", "user": "test-user", "status": http.StatusNoContent, "outcome": "success"},
+			wantAudit:   logrus.Fields{"action": DeleteSecretAction, "collection": "acm-qe", "secret": "aws/prod/key", "user": "test-user", "status": http.StatusNoContent, "outcome": "success"},
 		},
 		{
-			name:   "verified admin can describe a foreign collection",
-			method: http.MethodGet, path: "/api/v1/collections/acm-qe/secrets/aws/key", header: "Bearer good", adminHeader: "true",
+			name:   "verified admin can delete in a foreign collection",
+			method: http.MethodDelete, path: "/api/v1/collections/acm-qe/secrets/aws/key", header: "Bearer good", adminHeader: "true",
 			groups:     []string{"test-platform-gsm-secrets-owners"},
 			authorizer: NewCollectionAuthorizer(&group.Config{}),
-			wantStatus: http.StatusNoContent, wantHandler: "describe",
-			wantAudit: logrus.Fields{"action": DescribeSecretAction, "collection": "acm-qe", "secret": "aws/key", "user": "test-user", "status": http.StatusNoContent, "outcome": "success", "admin_requested": true, "admin_authorized": true},
+			wantStatus: http.StatusNoContent, wantHandler: "delete",
+			wantAudit: logrus.Fields{"action": DeleteSecretAction, "collection": "acm-qe", "secret": "aws/key", "user": "test-user", "status": http.StatusNoContent, "outcome": "success", "admin_requested": true, "admin_authorized": true},
 		},
 		{
 			name:   "admin header without verified membership is forbidden",
@@ -116,12 +115,12 @@ func TestNewServeMux(t *testing.T) {
 			wantAudit:  logrus.Fields{"action": ListSecretsAction, "collection": "acm-qe", "user": "test-user", "status": http.StatusForbidden, "outcome": "forbidden", "admin_requested": true, "admin_authorized": false},
 		},
 		{
-			name:   "admin membership alone does not elevate requests",
-			method: http.MethodGet, path: "/api/v1/collections/acm-qe/secrets", header: "Bearer good",
+			name:   "admin membership alone does not allow cross-collection deletes",
+			method: http.MethodDelete, path: "/api/v1/collections/acm-qe/secrets/aws/key", header: "Bearer good",
 			groups:     []string{"test-platform-gsm-secrets-owners"},
 			authorizer: NewCollectionAuthorizer(&group.Config{}),
 			wantStatus: http.StatusForbidden,
-			wantAudit:  logrus.Fields{"action": ListSecretsAction, "collection": "acm-qe", "user": "test-user", "status": http.StatusForbidden, "outcome": "forbidden"},
+			wantAudit:  logrus.Fields{"action": DeleteSecretAction, "collection": "acm-qe", "secret": "aws/key", "user": "test-user", "status": http.StatusForbidden, "outcome": "forbidden"},
 		},
 		{
 			name:       "unknown path is not audited",
@@ -162,7 +161,7 @@ func TestNewServeMux(t *testing.T) {
 				logrus.NewEntry(logger),
 				Route{Pattern: ListSecretsPattern, Action: ListSecretsAction, Handler: route("list")},
 				Route{Pattern: DescribeSecretPattern, Action: DescribeSecretAction, Handler: route("describe")},
-				Route{Pattern: deletePattern, Action: "delete-secret", Handler: route("delete")},
+				Route{Pattern: DeleteSecretPattern, Action: DeleteSecretAction, Handler: route("delete")},
 			)
 			request := httptest.NewRequest(tc.method, tc.path, nil)
 			if tc.header != "" {
@@ -405,6 +404,68 @@ func TestDescribeSecretHandlerServeHTTP(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDeleteSecretHandlerServeHTTP(t *testing.T) {
+	const detail = "private backend detail"
+	for _, tc := range []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantError  string
+	}{
+		{name: "success has no body", wantStatus: http.StatusNoContent},
+		{name: "invalid target", err: ErrInvalidSecretPath, wantStatus: http.StatusBadRequest, wantError: MessageBadSecretPath},
+		{name: "already deleted", err: status.Error(codes.NotFound, detail), wantStatus: http.StatusNotFound, wantError: MessageSecretNotFound},
+		{name: "backend permission failure is sanitized", err: status.Error(codes.PermissionDenied, detail), wantStatus: http.StatusInternalServerError, wantError: MessageInternal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, hook := logrustest.NewNullLogger()
+			deleter := &fakeDeleter{err: tc.err}
+			handler := &DeleteSecretHandler{Delete: deleter.Delete, Log: logrus.NewEntry(logger)}
+			request := httptest.NewRequest(http.MethodDelete, "/api/v1/collections/team/secrets/aws/prod/key", nil)
+			request.SetPathValue("collection", "team")
+			request.SetPathValue("path", "aws/prod/key")
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+
+			if recorder.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d, body %s", recorder.Code, tc.wantStatus, recorder.Body)
+			}
+			if deleter.gotCollection != "team" || deleter.gotPath != "aws/prod/key" || deleter.gotContext != request.Context() {
+				t.Errorf("Delete did not receive the request context and team/aws/prod/key: %+v", deleter)
+			}
+			if tc.wantError == "" {
+				if recorder.Body.Len() != 0 {
+					t.Errorf("unexpected success body: %s", recorder.Body)
+				}
+				return
+			}
+			var got ErrorResponse
+			if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Error != tc.wantError {
+				t.Errorf("error = %q, want %q", got.Error, tc.wantError)
+			}
+			for _, entry := range hook.AllEntries() {
+				if strings.Contains(fmt.Sprint(entry.Message, entry.Data), detail) {
+					t.Error("logs leaked upstream error details")
+				}
+			}
+		})
+	}
+}
+
+type fakeDeleter struct {
+	err                    error
+	gotCollection, gotPath string
+	gotContext             context.Context
+}
+
+func (f *fakeDeleter) Delete(ctx context.Context, collection, path string) error {
+	f.gotContext, f.gotCollection, f.gotPath = ctx, collection, path
+	return f.err
 }
 
 type fakeLister struct {

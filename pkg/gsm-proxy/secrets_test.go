@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	gsmsecrets "github.com/openshift/ci-tools/pkg/gsm-secrets"
@@ -29,6 +30,9 @@ type fakeGSMServer struct {
 	secret     *secretmanagerpb.Secret
 	getError   error
 	getRequest *secretmanagerpb.GetSecretRequest
+
+	deleteError   error
+	deleteRequest *secretmanagerpb.DeleteSecretRequest
 }
 
 func (s *fakeGSMServer) ListSecrets(ctx context.Context, request *secretmanagerpb.ListSecretsRequest) (*secretmanagerpb.ListSecretsResponse, error) {
@@ -38,6 +42,11 @@ func (s *fakeGSMServer) ListSecrets(ctx context.Context, request *secretmanagerp
 func (s *fakeGSMServer) GetSecret(_ context.Context, request *secretmanagerpb.GetSecretRequest) (*secretmanagerpb.Secret, error) {
 	s.getRequest = request
 	return s.secret, s.getError
+}
+
+func (s *fakeGSMServer) DeleteSecret(_ context.Context, request *secretmanagerpb.DeleteSecretRequest) (*emptypb.Empty, error) {
+	s.deleteRequest = request
+	return &emptypb.Empty{}, s.deleteError
 }
 
 func newTestGSMClient(t *testing.T, fake *fakeGSMServer) *GSMClient {
@@ -337,6 +346,81 @@ func TestGSMClientDescribe(t *testing.T) {
 			var gotRequest string
 			if upstream.getRequest != nil {
 				gotRequest = upstream.getRequest.Name
+			}
+			if gotRequest != tc.wantRequest {
+				t.Errorf("Google request = %q, want %q", gotRequest, tc.wantRequest)
+			}
+		})
+	}
+}
+
+func TestGSMClientDelete(t *testing.T) {
+	const passwordSecret = "projects/test-project/secrets/team__aws__prod__password"
+	testCases := []struct {
+		name        string
+		path        string
+		deleteErr   error
+		wantErr     error
+		wantCode    codes.Code
+		wantRequest string
+	}{
+		{
+			name:        "nested secret is deleted",
+			path:        "aws/prod/password",
+			wantRequest: passwordSecret,
+		},
+		{
+			name:        "CLI-created group ending with a hyphen is deleted",
+			path:        "aws-/key",
+			wantRequest: "projects/test-project/secrets/team__aws-__key",
+		},
+		{
+			name:    "malformed path makes no Google call",
+			path:    "aws//password",
+			wantErr: ErrInvalidSecretPath,
+		},
+		{
+			name:    "reserved updater service account secret makes no Google call",
+			path:    "aws/updater-service-account",
+			wantErr: ErrInvalidSecretPath,
+		},
+		{
+			name:        "Google NotFound status is preserved",
+			path:        "aws/prod/password",
+			deleteErr:   status.Error(codes.NotFound, "not found"),
+			wantCode:    codes.NotFound,
+			wantRequest: passwordSecret,
+		},
+		{
+			name:        "Google PermissionDenied status is preserved",
+			path:        "aws/prod/password",
+			deleteErr:   status.Error(codes.PermissionDenied, "denied"),
+			wantCode:    codes.PermissionDenied,
+			wantRequest: passwordSecret,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := &fakeGSMServer{deleteError: tc.deleteErr}
+			client := newTestGSMClient(t, upstream)
+
+			err := client.Delete(context.Background(), "team", tc.path)
+
+			switch {
+			case tc.wantErr != nil:
+				if !errors.Is(err, tc.wantErr) {
+					t.Errorf("error = %v, want %v", err, tc.wantErr)
+				}
+			case tc.wantCode != codes.OK:
+				if status.Code(err) != tc.wantCode {
+					t.Errorf("error code = %v, want %v (error: %v)", status.Code(err), tc.wantCode, err)
+				}
+			case err != nil:
+				t.Errorf("unexpected error: %v", err)
+			}
+			var gotRequest string
+			if upstream.deleteRequest != nil {
+				gotRequest = upstream.deleteRequest.Name
 			}
 			if gotRequest != tc.wantRequest {
 				t.Errorf("Google request = %q, want %q", gotRequest, tc.wantRequest)

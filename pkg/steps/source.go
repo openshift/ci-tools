@@ -175,8 +175,13 @@ type sourceStep struct {
 	metricsAgent    *metrics.MetricsAgent
 }
 
+// Inputs returns the source refs and the architecture set of this source image.
 func (s *sourceStep) Inputs() (api.InputDefinition, error) {
-	return s.jobSpec.Inputs(), nil
+	archs := sets.List(s.architectures)
+	if len(archs) == 0 {
+		archs = []string{string(api.NodeArchitectureAMD64)}
+	}
+	return append(s.jobSpec.Inputs(), fmt.Sprintf("source-architectures:%s=%s", s.Name(), strings.Join(archs, ","))), nil
 }
 
 func (*sourceStep) Validate() error { return nil }

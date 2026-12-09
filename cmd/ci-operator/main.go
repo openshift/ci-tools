@@ -1127,11 +1127,9 @@ func (o *options) Run() (errs []error) {
 		return
 	}
 
-	// Before we create the namespace, we need to ensure all inputs to the graph
-	// have been resolved. We must run this step before we resolve the partial
-	// graph or otherwise two jobs with different targets would create different
-	// artifact caches.
-	if err := o.resolveInputs(buildSteps); err != nil {
+	// BuildPartialGraph mutates its target slice; input resolution still needs the original targets.
+	nodes, graphErr := api.BuildPartialGraph(buildSteps, slices.Clone(o.targets.values))
+	if err := o.resolveInputs(buildSteps, nodes); err != nil {
 		errs = append(errs, results.ForReason("resolving_inputs").WithError(err).Errorf("could not resolve inputs: %v", err))
 		return
 	}
@@ -1140,16 +1138,10 @@ func (o *options) Run() (errs []error) {
 		errs = append(errs, fmt.Errorf("unable to write metadata.json for build: %w", err))
 		return
 	}
-	// convert the full graph into the subset we must run
-	nodes, err := api.BuildPartialGraph(buildSteps, o.targets.values)
-	if err != nil {
-		errs = append(errs, results.ForReason("building_graph").WithError(err).Errorf("could not build execution graph: %v", err))
+	if graphErr != nil {
+		errs = append(errs, results.ForReason("building_graph").WithError(graphErr).Errorf("could not build execution graph: %v", graphErr))
 		return
 	}
-
-	// Resolve which of the steps should enable multi arch based on the graph build steps.
-	api.ResolveMultiArch(nodes)
-
 	stepList, sortErrs := nodes.TopologicalSort()
 	if len(sortErrs) > 0 {
 		errs = append(errs, append([]error{results.ForReason("building_graph").ForError(errors.New("could not sort nodes"))}, sortErrs...)...)
@@ -1397,7 +1389,12 @@ func (o *options) resolveConsoleHost() {
 	}
 }
 
-func (o *options) resolveInputs(steps []api.Step) error {
+// resolveInputs resolves the build inputs and sets the job's namespace from their hash.
+func (o *options) resolveInputs(steps []api.Step, graph api.StepGraph) error {
+	// Resolve source architectures from the selected graph, but hash inputs from
+	// all steps so targets with matching source architectures can share a cache.
+	api.ResolveMultiArch(graph)
+
 	var inputs api.InputDefinition
 	for _, step := range steps {
 		definition, err := step.Inputs()

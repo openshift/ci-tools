@@ -20,7 +20,7 @@ import (
 )
 
 type ShardProwConfigFunctors interface {
-	ModifyQuery(*prowconfig.TideQuery, string)
+	ModifyQuery(*prowconfig.TideQuerySpec, string)
 	GetDataFromProwConfig(*prowconfig.ProwConfig)
 }
 
@@ -35,7 +35,7 @@ type ProwConfigWithPointers struct {
 
 type TideConfig struct {
 	MergeType map[string]types.PullRequestMergeType `json:"merge_method,omitempty"`
-	Queries   prowconfig.TideQueries                `json:"queries,omitempty"`
+	Queries   []prowconfig.TideQuerySpec            `json:"queries,omitempty"`
 }
 
 // PlankConfig is the plank configuration stored in a supplemental prow config.
@@ -112,12 +112,19 @@ func ShardProwConfig(pc *prowconfig.ProwConfig, target afero.Fs, f ShardProwConf
 			if configsByOrgRepo[prowconfig.OrgRepo{Org: org}].Tide == nil {
 				configsByOrgRepo[prowconfig.OrgRepo{Org: org}].Tide = &TideConfig{}
 			}
-			queryCopy, err := deepCopyTideQuery(&query)
+			queryCopy, err := deepCopyTideQuerySpec(&query)
 			if err != nil {
 				return nil, fmt.Errorf("failed to deepcopy tide query %+v: %w", query, err)
 			}
 			queryCopy.Orgs = []string{org}
 			queryCopy.Repos = nil
+			queryCopy.ExcludedRepos = nil
+			orgPrefix := org + "/"
+			for _, repo := range query.ExcludedRepos {
+				if strings.HasPrefix(repo, orgPrefix) {
+					queryCopy.ExcludedRepos = append(queryCopy.ExcludedRepos, repo)
+				}
+			}
 			configsByOrgRepo[prowconfig.OrgRepo{Org: org}].Tide.Queries = append(configsByOrgRepo[prowconfig.OrgRepo{Org: org}].Tide.Queries, *queryCopy)
 		}
 		for _, repo := range query.Repos {
@@ -132,13 +139,14 @@ func ShardProwConfig(pc *prowconfig.ProwConfig, target afero.Fs, f ShardProwConf
 			if configsByOrgRepo[orgRepo].Tide == nil {
 				configsByOrgRepo[orgRepo].Tide = &TideConfig{}
 			}
-			queryCopy, err := deepCopyTideQuery(&query)
+			queryCopy, err := deepCopyTideQuerySpec(&query)
 			if err != nil {
 				return nil, fmt.Errorf("failed to deepcopy tide query %+v: %w", query, err)
 			}
 
 			queryCopy.Orgs = nil
 			queryCopy.Repos = []string{repo}
+			queryCopy.ExcludedRepos = nil
 
 			f.ModifyQuery(queryCopy, repo)
 
@@ -177,12 +185,12 @@ func ShardProwConfig(pc *prowconfig.ProwConfig, target afero.Fs, f ShardProwConf
 	return pc, nil
 }
 
-func deepCopyTideQuery(q *prowconfig.TideQuery) (*prowconfig.TideQuery, error) {
+func deepCopyTideQuerySpec(q *prowconfig.TideQuerySpec) (*prowconfig.TideQuerySpec, error) {
 	serialized, err := json.Marshal(q)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marhsal: %w", err)
 	}
-	var result prowconfig.TideQuery
+	var result prowconfig.TideQuerySpec
 	if err := json.Unmarshal(serialized, &result); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal: %w", err)
 	}

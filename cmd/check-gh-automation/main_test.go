@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	prowconfig "sigs.k8s.io/prow/pkg/config"
 	"sigs.k8s.io/prow/pkg/github"
 	"sigs.k8s.io/prow/pkg/plugins"
+	"sigs.k8s.io/yaml"
 
 	cioperatorapi "github.com/openshift/ci-tools/pkg/api"
 	"github.com/openshift/ci-tools/pkg/config"
@@ -69,17 +72,22 @@ func newFakePluginConfigAgent() *plugins.ConfigAgent {
 	return fakePluginConfigAgent
 }
 
-func newFakeProwConfigAgent() *prowconfig.Agent {
-	t := true
+// loadProwConfigForCheck loads the Tide and branch protection fixture through Prow's config parser.
+func loadProwConfigForCheck(t *testing.T) *prowconfig.Config {
+	t.Helper()
+	unmanaged := true
 	prowConfig := &prowconfig.Config{
 		JobConfig: prowconfig.JobConfig{},
 		ProwConfig: prowconfig.ProwConfig{
 			Tide: prowconfig.Tide{
 				TideGitHubConfig: prowconfig.TideGitHubConfig{
-					Queries: prowconfig.TideQueries{
+					QueryPresets: []prowconfig.TideQueryPreset{
+						{Name: "base", TideQueryFragment: prowconfig.TideQueryFragment{Labels: []string{"lgtm"}}},
+					},
+					Queries: []prowconfig.TideQuerySpec{
 						{
-							Orgs:  []string{"org-1", "org-3"},
-							Repos: []string{"repo-a"},
+							Orgs:    []string{"org-1", "org-3"},
+							Presets: []string{"base"},
 						},
 					},
 				},
@@ -90,12 +98,12 @@ func newFakeProwConfigAgent() *prowconfig.Agent {
 						Repos: map[string]prowconfig.Repo{
 							"repo-a": {
 								Policy: prowconfig.Policy{
-									Unmanaged: &t,
+									Unmanaged: &unmanaged,
 								},
 							},
 							"repo-b": {
 								Policy: prowconfig.Policy{
-									Unmanaged: &t,
+									Unmanaged: &unmanaged,
 								},
 							},
 							"repo-c": {
@@ -108,12 +116,12 @@ func newFakeProwConfigAgent() *prowconfig.Agent {
 					},
 					"org-2": {
 						Policy: prowconfig.Policy{
-							Unmanaged: &t,
+							Unmanaged: &unmanaged,
 						},
 					},
 					"org-3": {
 						Policy: prowconfig.Policy{
-							Unmanaged: &t,
+							Unmanaged: &unmanaged,
 						},
 					},
 					"org-5": {
@@ -123,7 +131,7 @@ func newFakeProwConfigAgent() *prowconfig.Agent {
 							},
 							"repo-b": {
 								Policy: prowconfig.Policy{
-									Unmanaged: &t,
+									Unmanaged: &unmanaged,
 								},
 							},
 							"repo-c": {
@@ -136,16 +144,26 @@ func newFakeProwConfigAgent() *prowconfig.Agent {
 					},
 					"org-6": {
 						Policy: prowconfig.Policy{
-							Unmanaged: &t,
+							Unmanaged: &unmanaged,
 						},
 					},
 				},
 			},
 		},
 	}
-	configAgent := &prowconfig.Agent{}
-	configAgent.Set(prowConfig)
-	return configAgent
+	data, err := yaml.Marshal(prowConfig)
+	if err != nil {
+		t.Fatalf("marshal Prow config fixture: %v", err)
+	}
+	configPath := filepath.Join(t.TempDir(), "_config.yaml")
+	if err := os.WriteFile(configPath, data, 0644); err != nil {
+		t.Fatalf("write Prow config fixture: %v", err)
+	}
+	loadedConfig, err := prowconfig.LoadStrict(configPath, nil, nil, "")
+	if err != nil {
+		t.Fatalf("load Prow config fixture: %v", err)
+	}
+	return loadedConfig
 }
 
 func (c fakeAutomationClient) HasPermission(org, repo, user string, roles ...string) (bool, error) {
@@ -210,6 +228,7 @@ func (c fakeAutomationClient) GetOrg(org string) (*github.Organization, error) {
 }
 
 func TestCheckRepos(t *testing.T) {
+	prowConfig := loadProwConfigForCheck(t)
 	client := fakeAutomationClient{
 		repos: map[string]github.FullRepo{
 			"fake/repo":    {Repo: github.Repo{Owner: github.User{Type: "Organization"}}},
@@ -416,7 +435,7 @@ func TestCheckRepos(t *testing.T) {
 			expected: []string{},
 		},
 		{
-			name:     "app install check fails in tide mode when app not installed, and tide query configured",
+			name:     "app install check fails in tide mode when a preset-backed query applies and the app is missing",
 			repos:    []string{"org-3/repo-z"},
 			mode:     tide,
 			expected: []string{"org-3/repo-z"},
@@ -499,7 +518,7 @@ func TestCheckRepos(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			logrus.Infof("Testing %s", tc.name)
-			failing := checkRepos(tc.repos, tc.bots, "openshift-ci", tc.ignore, tc.mode, true, newFakeConfiguration(), client, newMembershipCache(client), logrus.NewEntry(logrus.New()), newFakePluginConfigAgent(), newFakeProwConfigAgent().Config().Tide.Queries.QueryMap(), newFakeProwConfigAgent())
+			failing := checkRepos(tc.repos, tc.bots, "openshift-ci", tc.ignore, tc.mode, true, newFakeConfiguration(), client, newMembershipCache(client), logrus.NewEntry(logrus.New()), newFakePluginConfigAgent(), prowConfig)
 			if diff := cmp.Diff(tc.expected, failing); diff != "" {
 				t.Fatalf("returned failing repos did not match expected, diff: %s", diff)
 			}

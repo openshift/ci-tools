@@ -18,6 +18,8 @@ The following components of the configs will be affected:
 * plank.default_decoration_configs
 * plank.job_url_prefix_config
 
+The mirror keeps Tide query preset references and removes any query that loses its last target when stale private repositories are removed.
+
 ### Prow Plugins
 * approve
 * lgtm

@@ -1,15 +1,108 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"k8s.io/apimachinery/pkg/util/diff"
+	prowconfig "sigs.k8s.io/prow/pkg/config"
 	"sigs.k8s.io/prow/pkg/plugins"
+	"sigs.k8s.io/yaml"
 
 	"github.com/openshift/ci-tools/pkg/api"
 	ciopconfig "github.com/openshift/ci-tools/pkg/config"
 )
+
+func TestUpdateProwConfig(t *testing.T) {
+	const centralConfig = `tide:
+  query_presets:
+  - name: base
+    labels: [approved]
+  queries:
+  - orgs: [openshift]
+    excludedRepos: [openshift/cluster-version-operator, openshift/skip]
+    presets: [base]
+    labels: [lgtm]
+  - repos: [openshift/cluster-version-operator]
+    presets: [base]
+    labels: [release-ready]
+`
+	testCases := []struct {
+		name   string
+		config initConfig
+		want   []prowconfig.TideQuerySpec
+	}{
+		{
+			name:   "copy ci-tools criteria from an org query and drop its exclusions",
+			config: initConfig{Org: "new-org", Repo: "new-repo"},
+			want: []prowconfig.TideQuerySpec{
+				{
+					TideQueryFragment: prowconfig.TideQueryFragment{Labels: []string{"lgtm"}},
+					Presets:           []string{"base"},
+					Repos:             []string{"new-org/new-repo"},
+				},
+			},
+		},
+		{
+			name:   "copy only the query that covers the release template repo",
+			config: initConfig{Org: "new-org", Repo: "new-repo", Promotes: true, PromotesWithOpenShift: true},
+			want: []prowconfig.TideQuerySpec{
+				{
+					TideQueryFragment: prowconfig.TideQueryFragment{Labels: []string{"release-ready"}},
+					Presets:           []string{"base"},
+					Repos:             []string{"new-org/new-repo"},
+				},
+			},
+		},
+		{
+			name:   "skip writing a shard when a preset-backed query already covers the repo",
+			config: initConfig{Org: "openshift", Repo: "new-repo"},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			releaseRepo := t.TempDir()
+			configPath := filepath.Join(releaseRepo, ciopconfig.ConfigInRepoPath)
+			configDir := filepath.Dir(configPath)
+			if err := os.MkdirAll(configDir, 0755); err != nil {
+				t.Fatalf("create Prow config directory: %v", err)
+			}
+			if err := os.WriteFile(configPath, []byte(centralConfig), 0644); err != nil {
+				t.Fatalf("write central Prow config: %v", err)
+			}
+			if err := updateProwConfig(tc.config, releaseRepo); err != nil {
+				t.Fatalf("update Prow config: %v", err)
+			}
+
+			shardPath := ciopconfig.ProwConfigForOrgRepo(releaseRepo, tc.config.Org, tc.config.Repo)
+			data, err := os.ReadFile(shardPath)
+			if tc.want == nil {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("expected no shard, got data %q and error %v", data, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("read generated shard: %v", err)
+			}
+			var shard prowconfig.ProwConfig
+			if err := yaml.UnmarshalStrict(data, &shard); err != nil {
+				t.Fatalf("decode generated shard: %v", err)
+			}
+			if diff := cmp.Diff(tc.want, shard.Tide.Queries); diff != "" {
+				t.Errorf("unexpected result (-want +got):\n%s", diff)
+			}
+			if _, err := prowconfig.LoadStrict(configPath, nil, []string{configDir}, ciopconfig.SupplementalProwConfigFileName); err != nil {
+				t.Errorf("load generated shard with central Prow config: %v", err)
+			}
+		})
+	}
+}
 
 func TestEditPluginConfig(t *testing.T) {
 	no := false

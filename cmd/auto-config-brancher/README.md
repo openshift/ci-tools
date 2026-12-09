@@ -30,7 +30,8 @@ _(subject to bitrot, always consult the code)_
 - [determinize-ci-operator](https://github.com/openshift/ci-tools/tree/master/cmd/determinize-ci-operator): loads and
   saves ci-operator config to fix ordering, formatting etc
 - [determinize-prow-config](https://github.com/openshift/ci-tools/tree/main/cmd/determinize-prow-config): loads
-  and saves Prow configuration to fix ordering, formatting, proper sharding etc
+  and saves Prow configuration to fix ordering, formatting, and sharding. Tide shards reference presets
+  defined in the main Prow configuration.
 - [private-prow-configs-mirror](https://github.com/openshift/ci-tools/tree/master/cmd/private-prow-configs-mirror):
   propagates Prow configuration changes to private forks in `openshift-priv` organization
 - [promoted-image-governor](https://github.com/openshift/ci-tools/blob/main/cmd/promoted-image-governor): delete tags

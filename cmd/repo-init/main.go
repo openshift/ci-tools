@@ -419,10 +419,11 @@ type RepoProwConfig struct {
 
 // TideRepoProwConfig represents the tide configuration for the org/repo
 type TideRepoProwConfig struct {
-	Queries prowconfig.TideQueries `json:"queries,omitempty"`
+	Queries []prowconfig.TideQuerySpec `json:"queries,omitempty"`
 }
 
-func updateProwConfig(config initConfig, releaseRepo string) (ret error) {
+// updateProwConfig writes a Tide shard based on a template repo if Tide does not already cover the new repo.
+func updateProwConfig(config initConfig, releaseRepo string) error {
 	prowConfig, err := ciopconfig.LoadProwConfig(releaseRepo)
 	if err != nil {
 		return fmt.Errorf("failed to load Prow config: %w", err)
@@ -430,8 +431,8 @@ func updateProwConfig(config initConfig, releaseRepo string) (ret error) {
 
 	fmt.Println(`
 Updating Prow configuration ...`)
-	queries := prowConfig.Tide.Queries.QueryMap()
-	existing := queries.ForRepo(prowconfig.OrgRepo{Org: config.Org, Repo: config.Repo})
+	repo := prowconfig.OrgRepo{Org: config.Org, Repo: config.Repo}
+	existing := prowConfig.Tide.ResolvedQueries().QueryMap().ForRepo(repo)
 	var existingStrings []string
 	for _, query := range existing {
 		existingStrings = append(existingStrings, query.Query())
@@ -446,29 +447,28 @@ No additional "tide" queries will be added.
 		return nil
 	}
 
-	// this is a bit hacky but simple -- we have a couple types of tide interactions
-	// and we can set defaults by piggy backing off of other repos we know that are
-	// doing it right
-	var copyCatQueries prowconfig.TideQueries
+	var templateRepo string
 	switch {
 	case config.Promotes && config.PromotesWithOpenShift:
-		copyCatQueries = queries.ForRepo(prowconfig.OrgRepo{Org: "openshift", Repo: "cluster-version-operator"})
+		templateRepo = "cluster-version-operator"
 	case !config.PromotesWithOpenShift:
-		copyCatQueries = queries.ForRepo(prowconfig.OrgRepo{Org: "openshift", Repo: "ci-tools"})
+		templateRepo = "ci-tools"
 	}
 
-	tideQueries := prowconfig.TideQueries(nil)
-	for _, q := range copyCatQueries {
-		// queries used as examples returns tailored configuration, we need to
-		// overwrite some of them to avoid undesirable values.
-		q.Orgs = []string{}
-		q.Repos = []string{prowconfig.OrgRepo{Org: config.Org, Repo: config.Repo}.String()}
-		tideQueries = append(tideQueries, q)
-	}
-	repoProwConfig := RepoProwConfig{
-		Tide: TideRepoProwConfig{
-			Queries: tideQueries,
-		},
+	var repoProwConfig RepoProwConfig
+	if templateRepo != "" {
+		template := prowconfig.OrgRepo{Org: "openshift", Repo: templateRepo}
+		repoName := repo.String()
+		for _, query := range prowConfig.Tide.Queries {
+			scope := prowconfig.TideQuery{Orgs: query.Orgs, Repos: query.Repos, ExcludedRepos: query.ExcludedRepos}
+			if !scope.ForRepo(template) {
+				continue
+			}
+			query.Orgs = nil
+			query.Repos = []string{repoName}
+			query.ExcludedRepos = nil
+			repoProwConfig.Tide.Queries = append(repoProwConfig.Tide.Queries, query)
+		}
 	}
 
 	data, err := yaml.Marshal(repoProwConfig)

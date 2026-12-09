@@ -218,10 +218,12 @@ func injectPrivateTideOrgContextPolicy(contextOptions prowconfig.TideContextPoli
 	}
 }
 
-func setPrivateReposTideQueries(tideQueries []prowconfig.TideQuery, orgRepos orgReposWithOfficialImages) {
+// mirrorTideQueryRepos adds private mirrors to the authored queries and drops queries that lose their last target.
+func mirrorTideQueryRepos(tideQueries []prowconfig.TideQuerySpec, orgRepos orgReposWithOfficialImages) []prowconfig.TideQuerySpec {
 	logrus.Info("Processing...")
 
-	for index, tideQuery := range tideQueries {
+	var mirroredQueries []prowconfig.TideQuerySpec
+	for _, tideQuery := range tideQueries {
 		repos := sets.New(tideQuery.Repos...)
 
 		for _, orgRepo := range tideQuery.Repos {
@@ -233,8 +235,13 @@ func setPrivateReposTideQueries(tideQueries []prowconfig.TideQuery, orgRepos org
 			}
 		}
 
-		tideQueries[index].Repos = sets.List(repos)
+		if len(tideQuery.Orgs) == 0 && repos.Len() == 0 {
+			continue
+		}
+		tideQuery.Repos = sets.List(repos)
+		mirroredQueries = append(mirroredQueries, tideQuery)
 	}
+	return mirroredQueries
 }
 
 func injectPrivateMergeType(tideMergeTypes map[string]prowconfig.TideOrgMergeType, orgRepos orgReposWithOfficialImages) {
@@ -604,7 +611,7 @@ func main() {
 	injectPrivateBranchProtection(prowConfig.BranchProtection, orgRepos)
 	injectPrivateTideOrgContextPolicy(prowConfig.Tide.ContextOptions, orgRepos)
 	injectPrivateMergeType(prowConfig.Tide.MergeType, orgRepos)
-	setPrivateReposTideQueries(prowConfig.Tide.Queries, orgRepos)
+	prowConfig.Tide.Queries = mirrorTideQueryRepos(prowConfig.Tide.Queries, orgRepos)
 	injectPrivatePRStatusBaseURLs(prowConfig.Tide.PRStatusBaseURLs, orgRepos)
 	injectPrivatePlankDefaultDecorationConfigs(prowConfig.Plank.DefaultDecorationConfigsMap, orgRepos)
 	injectPrivateJobURLPrefixConfig(prowConfig.Plank.JobURLPrefixConfig, orgRepos)

@@ -64,7 +64,7 @@ func main() {
 
 type determinizeProwConfigFunctors struct{}
 
-func (d determinizeProwConfigFunctors) ModifyQuery(*prowconfig.TideQuery, string) {
+func (d determinizeProwConfigFunctors) ModifyQuery(*prowconfig.TideQuerySpec, string) {
 }
 
 func (d determinizeProwConfigFunctors) GetDataFromProwConfig(*prowconfig.ProwConfig) {

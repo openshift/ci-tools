@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,6 +80,23 @@ func cmpError(t *testing.T, want, got error) {
 		if diff := cmp.Diff(want.Error(), got.Error()); diff != "" {
 			t.Errorf("unexpected error: %s", diff)
 		}
+	}
+}
+
+func TestGenerateCIOperatorConfigRejectsClaimVerification(t *testing.T) {
+	r := &reconciler{cliISTagRef: api.ImageStreamTagReference{Namespace: "ocp", Name: "4.20", Tag: "cli"}}
+	ec := &ephemeralclusterv1.EphemeralCluster{
+		Spec: ephemeralclusterv1.EphemeralClusterSpec{
+			CIOperator: ephemeralclusterv1.CIOperatorSpec{
+				Test: ephemeralclusterv1.TestSpec{
+					ClusterClaim: &api.ClusterClaim{VerifyOpenShiftReadiness: true},
+				},
+			},
+		},
+	}
+	_, err := r.generateCIOperatorConfig(logrus.NewEntry(logrus.New()), ec)
+	if err == nil || !strings.Contains(err.Error(), "verify_openshift_readiness is not supported") {
+		t.Fatalf("expected unsupported verify_openshift_readiness error, got %v", err)
 	}
 }
 

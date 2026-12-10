@@ -414,6 +414,14 @@ spec:
                               Timeout is how long ci-operator will wait for the cluster to be ready.
                               Defaults to 1h.
                             type: string
+                          verify_openshift_readiness:
+                            description: |-
+                              VerifyOpenShiftReadiness checks the live OpenShift APIs and kubeadmin login before
+                              handing the credentials to the job. It allows up to two minutes of checks after
+                              Hive reports each cluster running. The first attempt gets up to half of the
+                              configured timeout, and one replacement can use the remaining time.
+                              Defaults to false. Not supported for EphemeralCluster provisioning tests.
+                            type: boolean
                           version:
                             description: Version is the version of the product
                             type: string

@@ -95,19 +95,71 @@ export AWS_SHARED_CREDENTIALS_FILE="/cluster-profiles/aws-2/.awscred"
 # echo 'Patching clusters stuck at deleting'
 # oc get hc -A -o json --as system:admin | jq -r '.items[] | select(.metadata.finalizers == ["openshift.io/destroy-cluster"]) | "\(.metadata.namespace) \(.metadata.name)"' | awk '{ print "oc patch -n " $1 " hostedclusters/" $2 " -p '\''{\"metadata\":{\"finalizers\":[]}, \"status\":{\"version\":{\"availableUpdates\":[]}}}'\'' --type=merge --as=system:admin"  }' | bash
 
-echo 'Deleting expired OpenID Connect Providers...'
+echo 'Deleting expired and orphaned OpenID Connect Providers...'
+# infraIDs of hosted clusters that still exist; OIDC providers without an
+# expirationDate tag are only deleted if their infraID is not in this list.
+# The inventory is scoped to the clusters namespace, which is the namespace
+# the cleanup service account is allowed to list.
+# Distinguish a successfully fetched empty inventory from a failure of either
+# oc or jq: on failure skip orphan deletion entirely.
+have_live_infra_ids=false
+if hosted_clusters_json=$(oc -n clusters get hostedclusters -o json) && \
+   live_infra_ids=$(echo "$hosted_clusters_json" | jq -r '.items[].spec.infraID // empty'); then
+    have_live_infra_ids=true
+else
+    echo "error: failed to get hosted clusters, skipping orphaned OpenID Connect Provider cleanup..."
+fi
 # Get all OpenID Connect Providers with ARN
 arns=`aws iam list-open-id-connect-providers --query 'OpenIDConnectProviderList[*].Arn' --output json | jq -r '.[]'`
 for arn in $arns; do
-    expirationDate=$(aws iam get-open-id-connect-provider --open-id-connect-provider-arn $arn --query 'Tags[?Key==`expirationDate`].Value' --output text)
-    # if the value of `expirationDate` is `None` or empty or the command is failed
-    # then skip
-    if [ $? -ne 0 ] || [ -z "$expirationDate" ]; then
-        echo "Skipping $arn with no expirationDate..."
+    provider=$(aws iam get-open-id-connect-provider --open-id-connect-provider-arn $arn --query '{Tags: Tags, CreateDate: CreateDate}' --output json)
+    # if the command failed then skip
+    if [ $? -ne 0 ]; then
+        echo "Skipping $arn, failed to get tags..."
         continue
     fi
-    if [ "$expirationDate" == "None" ]; then
-        echo "Skipping $arn with expirationDate None... $expirationDate"
+    expirationDate=$(echo "$provider" | jq -r '.Tags[]? | select(.Key == "expirationDate") | .Value // empty')
+    # OIDC providers created by hosted clusters are tagged with the infraID of
+    # the cluster that created them
+    infra_id=$(echo "$provider" | jq -r '.Tags[]? | select(.Key == "hypershift.openshift.io/infra-id") | .Value // empty')
+    createDate=$(echo "$provider" | jq -r '.CreateDate // empty')
+    if [ -z "$expirationDate" ] || [ "$expirationDate" == "None" ]; then
+        # OpenID Connect Providers left behind by hosted clusters have no (or a
+        # None) expirationDate tag. Check if the hosted cluster that the infraID
+        # tag belongs to still exists and if not, clean the provider up.
+        if [ -z "$infra_id" ]; then
+            echo "Skipping $arn with no expirationDate and not created by a hosted cluster..."
+            continue
+        fi
+        # HyperShift creates the OIDC provider before the HostedCluster, so
+        # give young providers a grace period for their cluster to appear
+        createUnix=$(date -d "$createDate" +%s 2>/dev/null)
+        if [ -z "$createDate" ] || [ -z "$createUnix" ]; then
+            echo "Skipping $arn, failed to determine creation date..."
+            continue
+        fi
+        if [ $(( NOW - createUnix )) -lt 86400 ]; then
+            echo "Skipping $arn, created less than one day ago..."
+            continue
+        fi
+        if [ "$have_live_infra_ids" != true ]; then
+            echo "Skipping $arn, cannot determine if infraID $infra_id is orphaned, failed to get hosted clusters..."
+            continue
+        fi
+        grep_rc=0
+        echo "$live_infra_ids" | grep -Fqx -- "$infra_id" || grep_rc=$?
+        if [ $grep_rc -eq 0 ]; then
+            echo "Skipping $arn, hosted cluster with infraID $infra_id still exists..."
+            continue
+        fi
+        # only a verified absence (grep exit code 1) may lead to deletion;
+        # any other grep failure must not
+        if [ $grep_rc -ne 1 ]; then
+            echo "Skipping $arn, failed to check whether a hosted cluster with infraID $infra_id exists..."
+            continue
+        fi
+        echo "Deleting OpenID connect provider $arn for infraID $infra_id, no hosted cluster with that infraID exists..."
+        aws iam delete-open-id-connect-provider --open-id-connect-provider-arn $arn
         continue
     fi
 

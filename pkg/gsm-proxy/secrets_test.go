@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	"go.uber.org/mock/gomock"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -349,6 +351,85 @@ func TestGSMClientDescribe(t *testing.T) {
 			}
 			if gotRequest != tc.wantRequest {
 				t.Errorf("Google request = %q, want %q", gotRequest, tc.wantRequest)
+			}
+		})
+	}
+}
+
+func TestGSMClientCreate(t *testing.T) {
+	const parent = "projects/test-project"
+	const id = "team__aws__prod__password"
+	const name = parent + "/secrets/" + id
+	const path = "aws/prod/password"
+	payload := []byte{0, 255, 10}
+	metadata := SecretMetadata{JiraProject: "dptp", RotationInstructions: "rotate yearly", RequestInformation: "ticket-123"}
+	jiraOnly := SecretMetadata{JiraProject: "dptp"}
+	versionErr := status.Error(codes.Unavailable, "initial version failed")
+	for _, tc := range []struct {
+		name           string
+		request        CreateSecretRequest
+		annotations    map[string]string
+		wantCreateCall bool
+		createErr      error
+		versionErr     error
+		wantErr        error
+		wantCode       codes.Code
+	}{
+		{
+			name:           "creates a nested secret with metadata and a binary initial version",
+			request:        CreateSecretRequest{Path: path, Payload: payload, Metadata: metadata},
+			annotations:    map[string]string{"rotation-instructions": "rotate yearly", "request-information": "ticket-123"},
+			wantCreateCall: true,
+		},
+		{name: "accepts only the Jira project and a 64 KiB payload", request: CreateSecretRequest{Path: path, Payload: make([]byte, 64<<10), Metadata: jiraOnly}, wantCreateCall: true},
+		{name: "rejects invalid path", request: CreateSecretRequest{Path: "aws//key", Payload: payload}, wantErr: ErrInvalidSecretPath},
+		{name: "rejects reserved secret", request: CreateSecretRequest{Path: "aws/updater-service-account", Payload: payload}, wantErr: ErrInvalidSecretPath},
+		{name: "rejects missing payload", request: CreateSecretRequest{Path: path}, wantErr: ErrInvalidSecretPayload},
+		{name: "rejects oversized payload", request: CreateSecretRequest{Path: path, Payload: make([]byte, (64<<10)+1)}, wantErr: ErrInvalidSecretPayload},
+		{name: "rejects missing Jira project", request: CreateSecretRequest{Path: path, Payload: payload}, wantErr: ErrInvalidSecretMetadata},
+		{name: "rejects invalid Jira label", request: CreateSecretRequest{Path: path, Payload: payload, Metadata: SecretMetadata{JiraProject: "INVALID"}}, wantErr: ErrInvalidSecretMetadata},
+		{name: "counts annotation bytes including keys", request: CreateSecretRequest{Path: path, Payload: payload, Metadata: SecretMetadata{JiraProject: "dptp", RotationInstructions: strings.Repeat("é", (16<<10-len(rotationInstructionsAnnotation))/2+1)}}, wantErr: ErrInvalidSecretMetadata},
+		{name: "does not mutate an existing secret", request: CreateSecretRequest{Path: path, Payload: payload, Metadata: jiraOnly}, wantCreateCall: true, createErr: status.Error(codes.AlreadyExists, "exists"), wantCode: codes.AlreadyExists},
+		{name: "does not add a version if create fails", request: CreateSecretRequest{Path: path, Payload: payload, Metadata: jiraOnly}, wantCreateCall: true, createErr: status.Error(codes.PermissionDenied, "denied"), wantCode: codes.PermissionDenied},
+		{name: "keeps the secret if adding the first version fails", request: CreateSecretRequest{Path: path, Payload: payload, Metadata: jiraOnly}, wantCreateCall: true, versionErr: versionErr, wantErr: errInitialVersionWrite, wantCode: codes.Unavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := gsmsecrets.NewMockSecretManagerClient(gomock.NewController(t))
+			client := &GSMClient{client: upstream, parent: parent}
+			if tc.wantCreateCall {
+				annotations := tc.annotations
+				if annotations == nil {
+					annotations = map[string]string{}
+				}
+				create := upstream.EXPECT().CreateSecret(gomock.Any(), &secretmanagerpb.CreateSecretRequest{
+					Parent:   parent,
+					SecretId: id,
+					Secret: &secretmanagerpb.Secret{
+						Labels:      map[string]string{"jira-project": "dptp"},
+						Annotations: annotations,
+						Replication: &secretmanagerpb.Replication{
+							Replication: &secretmanagerpb.Replication_Automatic_{Automatic: &secretmanagerpb.Replication_Automatic{}},
+						},
+					},
+				}).Return(&secretmanagerpb.Secret{}, tc.createErr)
+				if tc.createErr == nil {
+					upstream.EXPECT().AddSecretVersion(gomock.Any(), &secretmanagerpb.AddSecretVersionRequest{
+						Parent:  name,
+						Payload: &secretmanagerpb.SecretPayload{Data: tc.request.Payload},
+					}).After(create).Return(nil, tc.versionErr)
+				}
+			}
+			err := client.Create(context.Background(), "team", tc.request)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Errorf("error = %v, want %v", err, tc.wantErr)
+				}
+				if tc.wantCode == codes.OK {
+					return
+				}
+			}
+			if got := status.Code(err); got != tc.wantCode {
+				t.Errorf("error code = %v, want %v (error: %v)", got, tc.wantCode, err)
 			}
 		})
 	}

@@ -161,6 +161,11 @@ func newServer(o *options, authorizer gsmproxy.Authorizer, client *gsmproxy.GSMC
 			Handler: &gsmproxy.DescribeSecretHandler{Describe: client.Describe, Log: log},
 		},
 		gsmproxy.Route{
+			Pattern: gsmproxy.CreateSecretPattern,
+			Action:  gsmproxy.CreateSecretAction,
+			Handler: &gsmproxy.CreateSecretHandler{Create: client.Create, Log: log},
+		},
+		gsmproxy.Route{
 			Pattern: gsmproxy.DeleteSecretPattern,
 			Action:  gsmproxy.DeleteSecretAction,
 			Handler: &gsmproxy.DeleteSecretHandler{Delete: client.Delete, Log: log},

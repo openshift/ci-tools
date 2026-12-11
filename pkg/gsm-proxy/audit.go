@@ -12,6 +12,7 @@ import (
 // auditRecord collects request details that inner handlers learn, such as the verified caller.
 type auditRecord struct {
 	username        string
+	secretPath      string
 	adminAuthorized bool
 }
 
@@ -30,6 +31,13 @@ func recordAuditUsername(ctx context.Context, username string) {
 func recordAuditAdminAuthorized(ctx context.Context, authorized bool) {
 	if record, ok := ctx.Value(auditRecordContextKey{}).(*auditRecord); ok {
 		record.adminAuthorized = authorized
+	}
+}
+
+// recordAuditSecretPath stores the request body's secret path for audit logging.
+func recordAuditSecretPath(ctx context.Context, path string) {
+	if record, ok := ctx.Value(auditRecordContextKey{}).(*auditRecord); ok {
+		record.secretPath = path
 	}
 }
 
@@ -78,11 +86,16 @@ func Audit(action string, logger *logrus.Entry, next http.Handler) http.Handler 
 			fields["admin_requested"] = true
 			fields["admin_authorized"] = record.adminAuthorized
 		}
-		if collection := r.PathValue("collection"); gsmvalidation.ValidateCollectionName(collection) {
+		collection := r.PathValue("collection")
+		if gsmvalidation.ValidateCollectionName(collection) {
 			fields["collection"] = collection
 		}
-		if _, _, ok := gsmvalidation.ParseSecretPath(r.PathValue("collection"), r.PathValue("path")); ok {
-			fields["secret"] = r.PathValue("path")
+		path := r.PathValue("path")
+		if path == "" {
+			path = record.secretPath
+		}
+		if _, _, ok := gsmvalidation.ParseSecretPath(collection, path); ok {
+			fields["secret"] = path
 		}
 		if record.username != "" {
 			fields["user"] = record.username

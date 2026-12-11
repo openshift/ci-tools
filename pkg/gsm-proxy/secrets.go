@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +27,26 @@ const (
 
 // ErrInvalidSecretPath is returned for a secret path that is malformed or identifies a reserved secret.
 var ErrInvalidSecretPath = errors.New("invalid secret path")
+
+// ErrInvalidSecretPayload is returned when a secret payload is empty or exceeds the GSM size limit.
+var ErrInvalidSecretPayload = errors.New("invalid secret payload")
+
+// ErrInvalidSecretMetadata is returned when annotations exceed the GSM limit or the Jira project label is missing or invalid.
+var ErrInvalidSecretMetadata = errors.New("invalid secret metadata")
+
+// errInitialVersionWrite indicates that the secret was created but its first version could not be confirmed.
+var errInitialVersionWrite = errors.New("failed to confirm initial secret version")
+
+// jiraProjectPattern matches valid Jira project label values: 1-63 lowercase alphanumeric
+// characters or hyphens, starting with a letter and not ending with a hyphen.
+var jiraProjectPattern = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// CreateSecretRequest contains a collection-relative path, a base64-encoded payload in JSON, and metadata with a required Jira project.
+type CreateSecretRequest struct {
+	Path     string         `json:"path"`
+	Payload  []byte         `json:"payload"`
+	Metadata SecretMetadata `json:"metadata"`
+}
 
 // SecretMetadata contains the supported ownership and rotation metadata of a secret.
 type SecretMetadata struct {
@@ -125,6 +146,56 @@ func (c *GSMClient) Describe(ctx context.Context, collection, path string) (Secr
 		result.CreateTime = &created
 	}
 	return result, nil
+}
+
+// Create stores a new secret and its first version in collection. It returns ErrInvalidSecretPath,
+// ErrInvalidSecretPayload, or ErrInvalidSecretMetadata for invalid requests, and AlreadyExists without
+// modifying an existing secret. The new secret remains if writing its first version fails.
+func (c *GSMClient) Create(ctx context.Context, collection string, request CreateSecretRequest) error {
+	name, err := c.secretResourceName(collection, request.Path)
+	if err != nil {
+		return err
+	}
+	if len(request.Payload) == 0 || len(request.Payload) > 64<<10 {
+		return ErrInvalidSecretPayload
+	}
+	metadata := request.Metadata
+	if !jiraProjectPattern.MatchString(metadata.JiraProject) {
+		return ErrInvalidSecretMetadata
+	}
+	annotations := map[string]string{}
+	annotationSize := 0
+	if metadata.RotationInstructions != "" {
+		annotations[rotationInstructionsAnnotation] = metadata.RotationInstructions
+		annotationSize += len(rotationInstructionsAnnotation) + len(metadata.RotationInstructions)
+	}
+	if metadata.RequestInformation != "" {
+		annotations[requestInformationAnnotation] = metadata.RequestInformation
+		annotationSize += len(requestInformationAnnotation) + len(metadata.RequestInformation)
+	}
+	if annotationSize >= 16<<10 {
+		return ErrInvalidSecretMetadata
+	}
+	if _, err := c.client.CreateSecret(ctx, &secretmanagerpb.CreateSecretRequest{
+		Parent:   c.parent,
+		SecretId: gsmsecrets.GetSecretID(name),
+		Secret: &secretmanagerpb.Secret{
+			Labels:      map[string]string{jiraProjectLabel: metadata.JiraProject},
+			Annotations: annotations,
+			Replication: &secretmanagerpb.Replication{
+				Replication: &secretmanagerpb.Replication_Automatic_{Automatic: &secretmanagerpb.Replication_Automatic{}},
+			},
+		},
+	}); err != nil {
+		return fmt.Errorf("failed to create secret: %w", err)
+	}
+	if _, err := c.client.AddSecretVersion(ctx, &secretmanagerpb.AddSecretVersionRequest{
+		Parent:  name,
+		Payload: &secretmanagerpb.SecretPayload{Data: request.Payload},
+	}); err != nil {
+		return errors.Join(errInitialVersionWrite, err)
+	}
+	return nil
 }
 
 // Delete permanently removes the secret defined by collection and path.

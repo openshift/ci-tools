@@ -91,6 +91,30 @@ func TestNewServeMux(t *testing.T) {
 			wantAudit:   logrus.Fields{"action": DescribeSecretAction, "collection": "acm-qe", "user": "test-user", "status": http.StatusNoContent, "outcome": "success"},
 		},
 		{
+			name:       "create route requires a token",
+			method:     http.MethodPost,
+			path:       "/api/v1/collections/acm-qe/secrets",
+			wantStatus: http.StatusUnauthorized,
+			wantAudit:  logrus.Fields{"action": CreateSecretAction, "collection": "acm-qe", "status": http.StatusUnauthorized, "outcome": "unauthenticated"},
+		},
+		{
+			name:       "create route enforces collection ownership",
+			method:     http.MethodPost,
+			path:       "/api/v1/collections/acm-qe/secrets",
+			header:     "Bearer good",
+			authzErr:   ErrForbidden,
+			wantStatus: http.StatusForbidden,
+			wantAudit:  logrus.Fields{"action": CreateSecretAction, "collection": "acm-qe", "user": "test-user", "status": http.StatusForbidden, "outcome": "forbidden"},
+		},
+		{
+			name:   "verified admin can create in a foreign collection",
+			method: http.MethodPost, path: "/api/v1/collections/acm-qe/secrets", header: "Bearer good", adminHeader: "true",
+			groups:     []string{"test-platform-gsm-secrets-owners"},
+			authorizer: NewCollectionAuthorizer(&group.Config{}),
+			wantStatus: http.StatusNoContent, wantHandler: "create",
+			wantAudit: logrus.Fields{"action": CreateSecretAction, "collection": "acm-qe", "user": "test-user", "status": http.StatusNoContent, "outcome": "success", "admin_requested": true, "admin_authorized": true},
+		},
+		{
 			name:        "authorized caller reaches the delete route with a nested path",
 			method:      http.MethodDelete,
 			path:        "/api/v1/collections/acm-qe/secrets/aws/prod/key",
@@ -131,7 +155,7 @@ func TestNewServeMux(t *testing.T) {
 		},
 		{
 			name:       "unregistered method is not audited",
-			method:     http.MethodPost,
+			method:     http.MethodPut,
 			path:       "/api/v1/collections/acm-qe/secrets",
 			header:     "Bearer good",
 			wantStatus: http.StatusMethodNotAllowed,
@@ -161,6 +185,7 @@ func TestNewServeMux(t *testing.T) {
 				logrus.NewEntry(logger),
 				Route{Pattern: ListSecretsPattern, Action: ListSecretsAction, Handler: route("list")},
 				Route{Pattern: DescribeSecretPattern, Action: DescribeSecretAction, Handler: route("describe")},
+				Route{Pattern: CreateSecretPattern, Action: CreateSecretAction, Handler: route("create")},
 				Route{Pattern: DeleteSecretPattern, Action: DeleteSecretAction, Handler: route("delete")},
 			)
 			request := httptest.NewRequest(tc.method, tc.path, nil)
@@ -404,6 +429,96 @@ func TestDescribeSecretHandlerServeHTTP(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCreateSecretHandlerServeHTTP(t *testing.T) {
+	const body = `{"path":"aws/prod/key","payload":"AP8K","metadata":{"jira_project":"dptp","request_information":"private metadata"}}`
+	const detail = "private backend detail"
+	for _, tc := range []struct {
+		name       string
+		body       string
+		err        error
+		wantCall   bool
+		wantStatus int
+		wantError  string
+	}{
+		{name: "success", body: body, wantCall: true, wantStatus: http.StatusCreated},
+		{name: "malformed JSON", body: `{`, wantStatus: http.StatusBadRequest, wantError: MessageBadCreateBody},
+		{name: "trailing JSON", body: body + ` {}`, wantStatus: http.StatusBadRequest, wantError: MessageBadCreateBody},
+		{name: "oversized request", body: `{"path":"` + strings.Repeat("a", maxCreateBodyBytes) + `"}`, wantStatus: http.StatusRequestEntityTooLarge, wantError: MessageBodyTooLarge},
+		{name: "oversized trailing data", body: body + strings.Repeat(" ", maxCreateBodyBytes), wantStatus: http.StatusRequestEntityTooLarge, wantError: MessageBodyTooLarge},
+		{name: "invalid base64", body: `{"payload":"%%%"}`, wantStatus: http.StatusBadRequest, wantError: MessageBadCreateBody},
+		{name: "unsupported metadata field", body: `{"metadata":{"labels":{"arbitrary":"label"}}}`, wantStatus: http.StatusBadRequest, wantError: MessageBadCreateBody},
+		{name: "invalid path", body: body, err: ErrInvalidSecretPath, wantCall: true, wantStatus: http.StatusBadRequest, wantError: MessageBadSecretPath},
+		{name: "invalid payload", body: body, err: ErrInvalidSecretPayload, wantCall: true, wantStatus: http.StatusBadRequest, wantError: MessageBadPayload},
+		{name: "invalid metadata", body: body, err: ErrInvalidSecretMetadata, wantCall: true, wantStatus: http.StatusBadRequest, wantError: MessageBadMetadata},
+		{name: "existing secret", body: body, err: status.Error(codes.AlreadyExists, detail), wantCall: true, wantStatus: http.StatusConflict, wantError: MessageSecretExists},
+		{name: "backend failure is sanitized", body: body, err: status.Error(codes.PermissionDenied, detail), wantCall: true, wantStatus: http.StatusInternalServerError, wantError: MessageInternal},
+		{name: "initial version failure explains partial success", body: body, err: errors.Join(errInitialVersionWrite, status.Error(codes.Unavailable, detail)), wantCall: true, wantStatus: http.StatusInternalServerError, wantError: MessageInitialVersion},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, hook := logrustest.NewNullLogger()
+			log := logrus.NewEntry(logger)
+			creator := &fakeCreator{err: tc.err}
+			handler := NewServeMux(
+				&fakeVerifier{id: Identity{Username: "test-user"}}, &fakeAuthorizer{}, log,
+				Route{Pattern: CreateSecretPattern, Action: CreateSecretAction, Handler: &CreateSecretHandler{Create: creator.Create, Log: log}},
+			)
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/collections/team/secrets", strings.NewReader(tc.body))
+			request.Header.Set("Authorization", "Bearer good")
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+
+			if recorder.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", recorder.Code, tc.wantStatus)
+			}
+			if creator.called != tc.wantCall {
+				t.Errorf("Create called = %t, want %t", creator.called, tc.wantCall)
+			}
+			if tc.wantCall {
+				want := CreateSecretRequest{Path: "aws/prod/key", Payload: []byte{0, 255, 10}, Metadata: SecretMetadata{JiraProject: "dptp", RequestInformation: "private metadata"}}
+				if diff := cmp.Diff(want, creator.request); diff != "" || creator.collection != "team" {
+					t.Errorf("unexpected create request for collection %q (-want +got): %s", creator.collection, diff)
+				}
+			}
+			if tc.wantError == "" {
+				if recorder.Body.Len() != 0 {
+					t.Error("unexpected success body")
+				}
+			} else {
+				var got ErrorResponse
+				if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Error != tc.wantError {
+					t.Errorf("error = %q, want %q", got.Error, tc.wantError)
+				}
+			}
+			if audit := hook.LastEntry(); audit == nil || audit.Message != "audit" {
+				t.Error("missing audit entry")
+			} else if tc.wantCall && audit.Data["secret"] != "aws/prod/key" {
+				t.Errorf("audit secret = %v, want aws/prod/key", audit.Data["secret"])
+			}
+			for _, entry := range hook.AllEntries() {
+				logged := fmt.Sprint(entry.Message, entry.Data)
+				if strings.Contains(logged, detail) || strings.Contains(logged, "AP8K") || strings.Contains(logged, "private metadata") {
+					t.Error("logs leaked request or upstream error details")
+				}
+			}
+		})
+	}
+}
+
+type fakeCreator struct {
+	called     bool
+	collection string
+	request    CreateSecretRequest
+	err        error
+}
+
+func (f *fakeCreator) Create(_ context.Context, collection string, request CreateSecretRequest) error {
+	f.called, f.collection, f.request = true, collection, request
+	return f.err
 }
 
 func TestDeleteSecretHandlerServeHTTP(t *testing.T) {

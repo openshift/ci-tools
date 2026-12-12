@@ -774,6 +774,7 @@ type Cluster string
 
 const (
 	ClusterAPPCI       Cluster = "app.ci"
+	ClusterCoreCI      Cluster = "core-ci"
 	ClusterBuild01     Cluster = "build01"
 	ClusterBuild02     Cluster = "build02"
 	ClusterBuild03     Cluster = "build03"

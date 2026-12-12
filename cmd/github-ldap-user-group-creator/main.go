@@ -395,7 +395,7 @@ func makeGroups(openshiftPrivAdmins sets.Set[string], skipPrivAdmins sets.Set[st
 			kerberosIDs.Insert(kerberosID)
 		}
 		groups[group.OpenshiftPrivAdminsGroup] = GroupClusters{
-			Clusters: sets.New[string](string(api.ClusterAPPCI)),
+			Clusters: sets.New[string](string(api.ClusterAPPCI), string(api.ClusterCoreCI)),
 			Group: &userv1.Group{
 				ObjectMeta: metav1.ObjectMeta{Name: group.OpenshiftPrivAdminsGroup, Labels: map[string]string{api.DPTPRequesterLabel: toolName}},
 				Users:      sets.List(kerberosIDs),

@@ -229,7 +229,10 @@ var validStreams = []*regexp.Regexp{
 	regexp.MustCompile(`^origin/scos-(4\.(1[2-9]|2\d)|5\.\d+)`),
 	regexp.MustCompile(`^ocp-priv/(4\.(1[2-9]|2\d)|5\.\d+)`),
 	// https://issues.redhat.com/browse/DPTP-5553
+	// Arch numeric streams resolve to ART art-latest component sets at runtime.
 	regexp.MustCompile(`^ocp-arm64/(4\.(1[2-9]|2\d)|5\.\d+)$`),
+	regexp.MustCompile(`^ocp-ppc64le/(4\.(1[2-9]|2\d)|5\.\d+)$`),
+	regexp.MustCompile(`^ocp-s390x/(4\.(1[2-9]|2\d)|5\.\d+)$`),
 	regexp.MustCompile(`^ocp-multi/(4\.(1[2-9]|2\d)|5\.\d+)$`),
 	regexp.MustCompile(`^origin/sriov-(4\.(1[2-9]|2\d)|5\.\d+)`),
 	regexp.MustCompile(`^origin/metallb-(4\.(1[2-9]|2\d)|5\.\d+)`),

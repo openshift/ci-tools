@@ -141,6 +141,17 @@ func snapshotImportSource(sourceNamespace, sourceName, tag string, source *image
 		}
 		return nil, false
 	}
+	// Arch numeric integrations may resolve via ART art-latest. The resolver
+	// populates TagSources with QCI floats for that stream (same contract as
+	// ocp). Prefer those over QuayImageReference(sourceName), which would miss
+	// mirrored art-latest components. Numeric fallback clears TagSources.
+	if _, ok := configresolver.ArtLatestStreamName(sourceNamespace, sourceName); ok {
+		if ref, ok := tagSources[tag]; ok && api.UsableImageStreamTagImportSource(&ref) {
+			refCopy := ref
+			return &refCopy, true
+		}
+		return from, true
+	}
 	if api.RefersToOfficialImage(sourceNamespace, api.WithOKD) {
 		if source != nil {
 			return utils.OfficialImageTagFrom(source, base), true

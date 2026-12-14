@@ -77,6 +77,16 @@ func TestValidateStream(t *testing.T) {
 			isName: "4.16",
 		},
 		{
+			name:   "ocp-ppc64le/4.16 is valid",
+			isNS:   "ocp-ppc64le",
+			isName: "4.16",
+		},
+		{
+			name:   "ocp-s390x/4.16 is valid",
+			isNS:   "ocp-s390x",
+			isName: "4.16",
+		},
+		{
 			name:   "ocp-multi/4.16 is valid",
 			isNS:   "ocp-multi",
 			isName: "4.16",
@@ -96,6 +106,12 @@ func TestValidateStream(t *testing.T) {
 			isNS:     "ocp-arm64",
 			isName:   "4.120",
 			expected: errors.New("not a valid integrated stream: ocp-arm64/4.120"),
+		},
+		{
+			name:     "ocp-ppc64le/4.120 is invalid",
+			isNS:     "ocp-ppc64le",
+			isName:   "4.120",
+			expected: errors.New("not a valid integrated stream: ocp-ppc64le/4.120"),
 		},
 		{
 			name:     "ocp-multi/5.0abc is invalid",

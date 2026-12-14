@@ -16,6 +16,11 @@ import (
 func TestSnapshotImportSource(t *testing.T) {
 	specPull := "quay-proxy.ci.openshift.org/openshift/ci@sha256:abc"
 	base := api.ImageStreamTagReference{Namespace: "ocp", Name: "4.18", Tag: "cluster-version-operator"}
+	artLatestCLI := api.QuayImageReference(api.ImageStreamTagReference{
+		Namespace: "ocp-arm64",
+		Name:      "4.20-art-latest-arm64",
+		Tag:       "cli",
+	})
 	tests := []struct {
 		name       string
 		namespace  string
@@ -140,6 +145,35 @@ func TestSnapshotImportSource(t *testing.T) {
 			wantOK:    true,
 			wantFrom:  &coreapi.ObjectReference{Kind: "DockerImage", Name: api.QuayImageReference(api.ImageStreamTagReference{Namespace: "origin", Name: "scos-5.1", Tag: "tools"})},
 		},
+		{
+			name:      "ocp-arm64 prefers resolver TagSources from art-latest",
+			namespace: "ocp-arm64",
+			stream:    "4.20",
+			tag:       "cli",
+			source: &imagev1.ImageStream{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "ocp-arm64", Name: "4.20"},
+			},
+			tagSources: map[string]coreapi.ObjectReference{
+				"cli": {Kind: "DockerImage", Name: artLatestCLI},
+			},
+			wantOK:   true,
+			wantFrom: &coreapi.ObjectReference{Kind: "DockerImage", Name: artLatestCLI},
+		},
+		{
+			name:      "ocp-arm64 numeric fallback uses QuayImageReference when TagSources cleared",
+			namespace: "ocp-arm64",
+			stream:    "4.20",
+			tag:       "rhel-coreos",
+			source: &imagev1.ImageStream{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "ocp-arm64", Name: "4.20"},
+			},
+			wantOK: true,
+			wantFrom: &coreapi.ObjectReference{Kind: "DockerImage", Name: api.QuayImageReference(api.ImageStreamTagReference{
+				Namespace: "ocp-arm64",
+				Name:      "4.20",
+				Tag:       "rhel-coreos",
+			})},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -148,8 +182,8 @@ func TestSnapshotImportSource(t *testing.T) {
 				namespace = "ocp"
 			}
 			from, ok := snapshotImportSource(namespace, tt.stream, tt.tag, tt.source, tt.tagSources)
-			if ok != tt.wantOK {
-				t.Fatalf("ok = %v, want %v", ok, tt.wantOK)
+			if diff := cmp.Diff(tt.wantOK, ok); diff != "" {
+				t.Fatalf("ok mismatch (-want +got):\n%s", diff)
 			}
 			if !ok {
 				return

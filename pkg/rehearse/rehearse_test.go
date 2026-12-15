@@ -7,10 +7,99 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/sirupsen/logrus"
 
+	"k8s.io/apimachinery/pkg/util/sets"
+	prowapi "sigs.k8s.io/prow/pkg/apis/prowjobs/v1"
 	prowconfig "sigs.k8s.io/prow/pkg/config"
 
+	"github.com/openshift/ci-tools/pkg/api"
 	"github.com/openshift/ci-tools/pkg/config"
+	"github.com/openshift/ci-tools/pkg/jobconfig"
 )
+
+type fallbackCase struct {
+	name          string
+	regenerated   sets.Set[api.Metadata]
+	wantPublished []string
+}
+
+func TestAddFallbackJobs(t *testing.T) {
+	cases := []fallbackCase{
+		{
+			name:          "Git shadows same-name published jobs from either revision",
+			wantPublished: []string{"obsolete", "unit-1of3", "other-variant", "other-branch"},
+		},
+		{
+			name:          "regeneration excludes stale tests and old shards only for the matching source",
+			regenerated:   sets.New(api.Metadata{Org: "org", Repo: "repo", Branch: "main"}),
+			wantPublished: []string{"other-variant", "other-branch"},
+		},
+		{
+			name:          "regenerating one variant retains the branch default",
+			regenerated:   sets.New(api.Metadata{Org: "org", Repo: "repo", Branch: "main", Variant: "other"}),
+			wantPublished: []string{"obsolete", "unit-1of3", "other-branch"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func (tc fallbackCase) run(t *testing.T) {
+	const repo = "org/repo"
+	gitJob := prowconfig.JobBase{Name: "kept-in-git", Cluster: "git"}
+	deletedJob := prowconfig.JobBase{Name: "deleted-from-git"}
+	candidate := prowconfig.JobConfig{
+		PresubmitsStatic: map[string][]prowconfig.Presubmit{repo: {{JobBase: gitJob}}},
+		Periodics:        []prowconfig.Periodic{{JobBase: gitJob}},
+	}
+	base := prowconfig.JobConfig{
+		PresubmitsStatic: map[string][]prowconfig.Presubmit{repo: {{JobBase: deletedJob}}},
+		Periodics:        []prowconfig.Periodic{{JobBase: deletedJob}},
+	}
+	published := prowconfig.JobConfig{PresubmitsStatic: map[string][]prowconfig.Presubmit{}}
+	for _, source := range []struct {
+		name    string
+		branch  string
+		variant string
+	}{
+		{name: "kept-in-git", branch: "main"},
+		{name: "deleted-from-git", branch: "main"},
+		{name: "obsolete", branch: "main"},
+		{name: "unit-1of3", branch: "main"},
+		{name: "other-variant", branch: "main", variant: "other"},
+		{name: "other-branch", branch: "main-next"},
+	} {
+		job := prowconfig.JobBase{
+			Name:    source.name,
+			Cluster: "efs",
+			Labels:  map[string]string{jobconfig.ProwJobLabelVariant: source.variant},
+		}
+		published.PresubmitsStatic[repo] = append(published.PresubmitsStatic[repo], prowconfig.Presubmit{
+			JobBase:  job,
+			Brancher: prowconfig.Brancher{Branches: []string{jobconfig.ExactlyBranch(source.branch), jobconfig.FeatureBranch(source.branch)}},
+		})
+		job.ExtraRefs = []prowapi.Refs{{Org: "org", Repo: "repo", BaseRef: source.branch}}
+		published.Periodics = append(published.Periodics, prowconfig.Periodic{JobBase: job})
+	}
+	addFallbackJobs(&candidate, &base, &published, tc.regenerated)
+	want := []string{"kept-in-git git"}
+	for _, name := range tc.wantPublished {
+		want = append(want, name+" efs")
+	}
+	var presubmits, periodics []string
+	for _, job := range candidate.PresubmitsStatic[repo] {
+		presubmits = append(presubmits, job.Name+" "+job.Cluster)
+	}
+	for _, job := range candidate.Periodics {
+		periodics = append(periodics, job.Name+" "+job.Cluster)
+	}
+	if diff := cmp.Diff(want, presubmits); diff != "" {
+		t.Errorf("presubmits (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(want, periodics); diff != "" {
+		t.Errorf("periodics (-want +got):\n%s", diff)
+	}
+}
 
 func TestDetermineSubsetToRehearse(t *testing.T) {
 	allowUnexported := cmp.AllowUnexported(prowconfig.Brancher{}, prowconfig.RegexpChangeMatcher{}, prowconfig.Presubmit{})

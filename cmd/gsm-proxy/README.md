@@ -1,6 +1,6 @@
 # GSM proxy
 
-`gsm-proxy` provides endpoints to list, describe, create, and delete secrets in Google Secret Manager collections.
+`gsm-proxy` provides endpoints to list, describe, create, update, and delete secrets in Google Secret Manager collections.
 
 ## Access
 
@@ -66,12 +66,17 @@ sequenceDiagram
 | GET | `/api/v1/collections/{collection}/secrets` | List secret paths | Available |
 | GET | `/api/v1/collections/{collection}/secrets/{path...}` | Describe secret metadata | Available |
 | POST | `/api/v1/collections/{collection}/secrets` | Create a secret with an initial value and metadata | Available |
-| PUT | `/api/v1/collections/{collection}/secrets/{path...}` | Replace a secret's value, preserving metadata | Planned |
+| PUT | `/api/v1/collections/{collection}/secrets/{path...}` | Replace a secret's value, preserving metadata | Available |
 | PATCH | `/api/v1/collections/{collection}/secrets/{path...}` | Update a secret's metadata | Planned |
 | DELETE | `/api/v1/collections/{collection}/secrets/{path...}` | Delete a secret | Available |
 
 Create requires `metadata.jira_project`; `rotation_instructions` and `request_information` are optional.
 If writing the initial value fails, the proxy leaves the secret in place for manual recovery.
+
+Update adds a new version to an existing secret and does not create missing secrets.
+It keeps the new version and the newest previous enabled version, and permanently destroys older
+enabled versions; disabled versions are left unchanged.
+If this cleanup fails after the new value is written, the response is `200 OK` with a `warning`.
 
 `GET /healthz` provides a health check without authentication.
 

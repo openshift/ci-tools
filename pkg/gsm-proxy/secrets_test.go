@@ -1,6 +1,7 @@
 package gsmproxy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -35,6 +36,15 @@ type fakeGSMServer struct {
 
 	deleteError   error
 	deleteRequest *secretmanagerpb.DeleteSecretRequest
+
+	addedVersion    *secretmanagerpb.SecretVersion
+	addError        error
+	addRequest      *secretmanagerpb.AddSecretVersionRequest
+	versions        []*secretmanagerpb.SecretVersion
+	versionsError   error
+	versionsRequest *secretmanagerpb.ListSecretVersionsRequest
+	destroyError    error
+	destroyRequests []*secretmanagerpb.DestroySecretVersionRequest
 }
 
 func (s *fakeGSMServer) ListSecrets(ctx context.Context, request *secretmanagerpb.ListSecretsRequest) (*secretmanagerpb.ListSecretsResponse, error) {
@@ -49,6 +59,21 @@ func (s *fakeGSMServer) GetSecret(_ context.Context, request *secretmanagerpb.Ge
 func (s *fakeGSMServer) DeleteSecret(_ context.Context, request *secretmanagerpb.DeleteSecretRequest) (*emptypb.Empty, error) {
 	s.deleteRequest = request
 	return &emptypb.Empty{}, s.deleteError
+}
+
+func (s *fakeGSMServer) AddSecretVersion(_ context.Context, request *secretmanagerpb.AddSecretVersionRequest) (*secretmanagerpb.SecretVersion, error) {
+	s.addRequest = request
+	return s.addedVersion, s.addError
+}
+
+func (s *fakeGSMServer) ListSecretVersions(_ context.Context, request *secretmanagerpb.ListSecretVersionsRequest) (*secretmanagerpb.ListSecretVersionsResponse, error) {
+	s.versionsRequest = request
+	return &secretmanagerpb.ListSecretVersionsResponse{Versions: s.versions}, s.versionsError
+}
+
+func (s *fakeGSMServer) DestroySecretVersion(_ context.Context, request *secretmanagerpb.DestroySecretVersionRequest) (*secretmanagerpb.SecretVersion, error) {
+	s.destroyRequests = append(s.destroyRequests, request)
+	return &secretmanagerpb.SecretVersion{}, s.destroyError
 }
 
 func newTestGSMClient(t *testing.T, fake *fakeGSMServer) *GSMClient {
@@ -430,6 +455,87 @@ func TestGSMClientCreate(t *testing.T) {
 			}
 			if got := status.Code(err); got != tc.wantCode {
 				t.Errorf("error code = %v, want %v (error: %v)", got, tc.wantCode, err)
+			}
+		})
+	}
+}
+
+func TestGSMClientUpdate(t *testing.T) {
+	const parent = "projects/test-project/secrets/team__aws__key"
+	const versionPrefix = "projects/123/secrets/team__aws__key/versions/"
+	created := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	v1 := &secretmanagerpb.SecretVersion{Name: versionPrefix + "1", Etag: "etag1", State: secretmanagerpb.SecretVersion_ENABLED, CreateTime: timestamppb.New(created.Add(-3 * time.Second))}
+	v2 := &secretmanagerpb.SecretVersion{Name: versionPrefix + "2", Etag: "etag2", State: secretmanagerpb.SecretVersion_ENABLED, CreateTime: timestamppb.New(created.Add(-2 * time.Second))}
+	v9 := &secretmanagerpb.SecretVersion{Name: versionPrefix + "9", Etag: "etag9", State: secretmanagerpb.SecretVersion_ENABLED, CreateTime: timestamppb.New(created.Add(-time.Second))}
+	v10 := &secretmanagerpb.SecretVersion{Name: versionPrefix + "10", State: secretmanagerpb.SecretVersion_ENABLED, CreateTime: timestamppb.New(created)}
+	newer := &secretmanagerpb.SecretVersion{Name: versionPrefix + "11", State: secretmanagerpb.SecretVersion_ENABLED, CreateTime: timestamppb.New(created.Add(time.Second))}
+	recreated := &secretmanagerpb.SecretVersion{Name: versionPrefix + "3", State: secretmanagerpb.SecretVersion_ENABLED, CreateTime: timestamppb.New(created.Add(time.Minute))}
+	disabled := &secretmanagerpb.SecretVersion{Name: versionPrefix + "8", State: secretmanagerpb.SecretVersion_DISABLED, CreateTime: timestamppb.New(created.Add(-time.Second))}
+	noEtag := &secretmanagerpb.SecretVersion{Name: versionPrefix + "5", State: secretmanagerpb.SecretVersion_ENABLED, CreateTime: timestamppb.New(created.Add(-4 * time.Second))}
+	unparsable := &secretmanagerpb.SecretVersion{Name: versionPrefix + "latest", State: secretmanagerpb.SecretVersion_ENABLED, CreateTime: timestamppb.New(created.Add(-time.Second))}
+	malformedAdded := &secretmanagerpb.SecretVersion{Name: "projects/123/secrets/team__aws__key", State: secretmanagerpb.SecretVersion_ENABLED, CreateTime: timestamppb.New(created)}
+	payload := []byte{0, 255, 10}
+	for _, tc := range []struct {
+		name        string
+		path        string
+		payload     []byte
+		added       *secretmanagerpb.SecretVersion
+		versions    []*secretmanagerpb.SecretVersion
+		addErr      error
+		listErr     error
+		destroyErr  error
+		wantErr     error
+		wantCode    codes.Code
+		wantCleanup bool
+		wantDestroy []string
+	}{
+		{name: "keeps the newest predecessor and never destroys concurrent versions", path: "aws/key", payload: payload, versions: []*secretmanagerpb.SecretVersion{v2, newer, disabled, v9, recreated, v10, v1}, wantDestroy: []string{v2.Name + ":etag2", v1.Name + ":etag1"}},
+		{name: "keeps the only previous version", path: "aws/key", payload: payload, versions: []*secretmanagerpb.SecretVersion{v1, v10}},
+		{name: "list failure is reported after successful write", path: "aws/key", payload: payload, listErr: status.Error(codes.PermissionDenied, "list failed"), wantCleanup: true},
+		{name: "destroy failure is reported after successful write", path: "aws/key", payload: payload, versions: []*secretmanagerpb.SecretVersion{v1, v2}, destroyErr: status.Error(codes.PermissionDenied, "destroy failed"), wantCleanup: true, wantDestroy: []string{v1.Name + ":etag1"}},
+		{name: "listed version without an etag is not destroyed", path: "aws/key", payload: payload, versions: []*secretmanagerpb.SecretVersion{v9, noEtag}, wantCleanup: true},
+		{name: "unparsable listed version stops cleanup", path: "aws/key", payload: payload, versions: []*secretmanagerpb.SecretVersion{v1, unparsable, v9}, wantCleanup: true},
+		{name: "unidentifiable new version stops cleanup", path: "aws/key", payload: payload, added: malformedAdded, wantCleanup: true},
+		{name: "missing secret is not created or pruned", path: "aws/key", payload: payload, addErr: status.Error(codes.NotFound, "missing"), wantCode: codes.NotFound},
+		{name: "rejects reserved path without a write", path: "aws/updater-service-account", payload: payload, wantErr: ErrInvalidSecretPath},
+		{name: "rejects empty payload without a write", path: "aws/key", wantErr: ErrInvalidSecretPayload},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			added := v10
+			if tc.added != nil {
+				added = tc.added
+			}
+			upstream := &fakeGSMServer{addedVersion: added, addError: tc.addErr, versions: tc.versions, versionsError: tc.listErr, destroyError: tc.destroyErr}
+			client := newTestGSMClient(t, upstream)
+			cleanupErr, err := client.Update(context.Background(), "team", tc.path, UpdateSecretRequest{Payload: tc.payload})
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) || upstream.addRequest != nil {
+					t.Errorf("error = %v, want %v without a write", err, tc.wantErr)
+				}
+			} else {
+				if status.Code(err) != tc.wantCode {
+					t.Errorf("update status = %v, want %v", status.Code(err), tc.wantCode)
+				}
+				if upstream.addRequest.GetParent() != parent || !bytes.Equal(upstream.addRequest.GetPayload().GetData(), tc.payload) {
+					t.Error("unexpected version write request")
+				}
+			}
+			if err != nil || tc.added != nil {
+				if upstream.versionsRequest != nil {
+					t.Error("listed versions without an identified new version")
+				}
+			} else if upstream.versionsRequest.GetParent() != parent || upstream.versionsRequest.GetFilter() != "state:ENABLED" {
+				t.Error("unexpected version list request")
+			}
+			if (cleanupErr != nil) != tc.wantCleanup {
+				t.Errorf("cleanup error = %v, want error = %t", cleanupErr, tc.wantCleanup)
+			}
+			var destroyed []string
+			for _, request := range upstream.destroyRequests {
+				destroyed = append(destroyed, request.GetName()+":"+request.GetEtag())
+			}
+			if diff := cmp.Diff(tc.wantDestroy, destroyed); diff != "" {
+				t.Errorf("destroyed versions mismatch (-want +got): %s", diff)
 			}
 		})
 	}

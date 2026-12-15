@@ -15,8 +15,8 @@ import (
 // AdminHeader requests cross-collection access using the caller's verified admin-group membership.
 const AdminHeader = "GSM-Admin"
 
-// maxCreateBodyBytes is the maximum accepted size of a create secret request body.
-const maxCreateBodyBytes = 256 << 10
+// maxSecretBodyBytes is the maximum size of a secret write request body.
+const maxSecretBodyBytes = 256 << 10
 
 const (
 	ListSecretsPattern    = "GET /api/v1/collections/{collection}/secrets"
@@ -25,6 +25,8 @@ const (
 	DescribeSecretAction  = "describe-secret"
 	CreateSecretPattern   = "POST /api/v1/collections/{collection}/secrets"
 	CreateSecretAction    = "create-secret"
+	UpdateSecretPattern   = "PUT /api/v1/collections/{collection}/secrets/{path...}"
+	UpdateSecretAction    = "update-secret"
 	DeleteSecretPattern   = "DELETE /api/v1/collections/{collection}/secrets/{path...}"
 	DeleteSecretAction    = "delete-secret"
 )
@@ -39,6 +41,11 @@ type Route struct {
 
 type ListSecretsResponse struct {
 	Secrets []string `json:"secrets"`
+}
+
+// UpdateSecretResponse carries an optional warning after a successful update.
+type UpdateSecretResponse struct {
+	Warning string `json:"warning,omitempty"`
 }
 
 // ErrorResponse carries a fixed message without exposing upstream error details.
@@ -57,6 +64,8 @@ const (
 	MessageSecretNotFound  = "the secret does not exist"
 	MessageSecretExists    = "the secret already exists"
 	MessageBadCreateBody   = "invalid create secret request"
+	MessageBadUpdateBody   = "invalid update secret request"
+	MessageVersionPrune    = "the secret was updated, but previous versions could not be cleaned up"
 	MessageBodyTooLarge    = "the request body must not exceed 256 KiB"
 	MessageBadPayload      = "the secret payload must be between 1 byte and 64 KiB"
 	MessageBadMetadata     = "the secret metadata is invalid"
@@ -80,6 +89,12 @@ type DescribeSecretHandler struct {
 // CreateSecretHandler creates one secret with an initial value. It must be registered as a Route through NewServeMux.
 type CreateSecretHandler struct {
 	Create func(context.Context, string, CreateSecretRequest) error
+	Log    *logrus.Entry
+}
+
+// UpdateSecretHandler replaces the value of an existing secret. It must be registered as a Route through NewServeMux.
+type UpdateSecretHandler struct {
+	Update func(context.Context, string, string, UpdateSecretRequest) (cleanupErr, err error)
 	Log    *logrus.Entry
 }
 
@@ -129,14 +144,7 @@ func (h *DescribeSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 // ServeHTTP creates a secret from the request's path, payload, and metadata in the specified collection.
 func (h *CreateSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var request CreateSecretRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCreateBodyBytes))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil {
-		writeCreateBodyError(w, err)
-		return
-	}
-	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
-		writeCreateBodyError(w, err)
+	if !decodeSecretRequest(w, r, &request, MessageBadCreateBody) {
 		return
 	}
 	recordAuditSecretPath(r.Context(), request.Path)
@@ -144,8 +152,6 @@ func (h *CreateSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusCreated)
-	case errors.Is(err, ErrInvalidSecretPayload):
-		writeError(w, http.StatusBadRequest, MessageBadPayload)
 	case errors.Is(err, ErrInvalidSecretMetadata):
 		writeError(w, http.StatusBadRequest, MessageBadMetadata)
 	case errors.Is(err, errInitialVersionWrite):
@@ -158,6 +164,30 @@ func (h *CreateSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+// ServeHTTP updates the secret identified by the request's collection and path.
+func (h *UpdateSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var request UpdateSecretRequest
+	if !decodeSecretRequest(w, r, &request, MessageBadUpdateBody) {
+		return
+	}
+	collection, path := r.PathValue("collection"), r.PathValue("path")
+	cleanupErr, err := h.Update(r.Context(), collection, path, request)
+	if err != nil {
+		writeSecretError(w, err, h.Log)
+		return
+	}
+	response := UpdateSecretResponse{}
+	if cleanupErr != nil {
+		h.Log.WithFields(logrus.Fields{
+			"collection": collection,
+			"secret":     path,
+			"grpc_code":  status.Code(cleanupErr).String(),
+		}).Warn("failed to clean up previous secret versions")
+		response.Warning = MessageVersionPrune
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
 // ServeHTTP deletes the secret identified by the request's collection and path.
 func (h *DeleteSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := h.Delete(r.Context(), r.PathValue("collection"), r.PathValue("path")); err != nil {
@@ -168,10 +198,14 @@ func (h *DeleteSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 }
 
 // writeSecretError writes the fixed error response for an error returned by a secret operation:
-// 400 for ErrInvalidSecretPath, 404 for a Google NotFound status, and 500 otherwise.
+// 400 for invalid input, 404 for a Google NotFound status, and 500 otherwise.
 func writeSecretError(w http.ResponseWriter, err error, log *logrus.Entry) {
 	if errors.Is(err, ErrInvalidSecretPath) {
 		writeError(w, http.StatusBadRequest, MessageBadSecretPath)
+		return
+	}
+	if errors.Is(err, ErrInvalidSecretPayload) {
+		writeError(w, http.StatusBadRequest, MessageBadPayload)
 		return
 	}
 	if status.Code(err) == codes.NotFound {
@@ -182,13 +216,24 @@ func writeSecretError(w http.ResponseWriter, err error, log *logrus.Entry) {
 	writeError(w, http.StatusInternalServerError, MessageInternal)
 }
 
-// writeCreateBodyError writes 413 if err reports an oversized request body, and 400 otherwise.
-func writeCreateBodyError(w http.ResponseWriter, err error) {
+// decodeSecretRequest decodes one bounded JSON body into request and reports whether it succeeded.
+// On failure, it writes 413 for an oversized body and 400 with message otherwise.
+func decodeSecretRequest(w http.ResponseWriter, r *http.Request, request any, message string) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSecretBodyBytes))
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(request)
+	if err == nil {
+		err = decoder.Decode(new(json.RawMessage))
+		if err == io.EOF {
+			return true
+		}
+	}
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		writeError(w, http.StatusRequestEntityTooLarge, MessageBodyTooLarge)
-		return
+		return false
 	}
-	writeError(w, http.StatusBadRequest, MessageBadCreateBody)
+	writeError(w, http.StatusBadRequest, message)
+	return false
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

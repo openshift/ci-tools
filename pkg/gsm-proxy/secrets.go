@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,6 +47,11 @@ type CreateSecretRequest struct {
 	Path     string         `json:"path"`
 	Payload  []byte         `json:"payload"`
 	Metadata SecretMetadata `json:"metadata"`
+}
+
+// UpdateSecretRequest contains a base64-encoded secret value in JSON.
+type UpdateSecretRequest struct {
+	Payload []byte `json:"payload"`
 }
 
 // SecretMetadata contains the supported ownership and rotation metadata of a secret.
@@ -156,7 +162,7 @@ func (c *GSMClient) Create(ctx context.Context, collection string, request Creat
 	if err != nil {
 		return err
 	}
-	if len(request.Payload) == 0 || len(request.Payload) > 64<<10 {
+	if !validSecretPayload(request.Payload) {
 		return ErrInvalidSecretPayload
 	}
 	metadata := request.Metadata
@@ -196,6 +202,85 @@ func (c *GSMClient) Create(ctx context.Context, collection string, request Creat
 		return errors.Join(errInitialVersionWrite, err)
 	}
 	return nil
+}
+
+// Update writes a new value to the existing secret at collection and path without changing its
+// metadata. It returns ErrInvalidSecretPath or ErrInvalidSecretPayload for invalid requests, and
+// NotFound without creating a missing secret. After a successful write, it keeps the newest previous
+// enabled version, permanently destroys older enabled versions, and reports any cleanup failure as cleanupErr.
+func (c *GSMClient) Update(ctx context.Context, collection, path string, request UpdateSecretRequest) (cleanupErr, err error) {
+	name, err := c.secretResourceName(collection, path)
+	if err != nil {
+		return nil, err
+	}
+	if !validSecretPayload(request.Payload) {
+		return nil, ErrInvalidSecretPayload
+	}
+	version, err := c.client.AddSecretVersion(ctx, &secretmanagerpb.AddSecretVersionRequest{
+		Parent:  name,
+		Payload: &secretmanagerpb.SecretPayload{Data: request.Payload},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to add secret version: %w", err)
+	}
+	return c.pruneSecretVersions(ctx, name, version), nil
+}
+
+// pruneSecretVersions retains the newest enabled predecessor of updated and removes older enabled versions.
+func (c *GSMClient) pruneSecretVersions(ctx context.Context, name string, updated *secretmanagerpb.SecretVersion) error {
+	parent, suffix, ok := strings.Cut(updated.GetName(), "/versions/")
+	updatedID, err := strconv.ParseUint(suffix, 10, 64)
+	if !ok || err != nil || updatedID == 0 || updated.GetCreateTime() == nil {
+		return errors.New("cannot identify the new secret version")
+	}
+	it := c.client.ListSecretVersions(ctx, &secretmanagerpb.ListSecretVersionsRequest{Parent: name, Filter: "state:ENABLED"})
+	var older []*secretmanagerpb.SecretVersion
+	var keepID uint64
+	var keepName string
+	for {
+		version, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("failed to list secret versions: %w", err)
+		}
+		if version.GetState() != secretmanagerpb.SecretVersion_ENABLED {
+			continue
+		}
+		suffix, ok := strings.CutPrefix(version.GetName(), parent+"/versions/")
+		id, err := strconv.ParseUint(suffix, 10, 64)
+		if !ok || err != nil || id == 0 || version.GetCreateTime() == nil {
+			return errors.New("cannot identify a listed secret version")
+		}
+		// An update may overlap another writer or a delete and recreate of this secret.
+		if id >= updatedID || !version.GetCreateTime().AsTime().Before(updated.GetCreateTime().AsTime()) {
+			continue
+		}
+		older = append(older, version)
+		if id > keepID {
+			keepID, keepName = id, version.GetName()
+		}
+	}
+	for _, version := range older {
+		if version.GetName() == keepName {
+			continue
+		}
+		if version.GetEtag() == "" {
+			return errors.New("cannot prune a secret version without an etag")
+		}
+		if _, err := c.client.DestroySecretVersion(ctx, &secretmanagerpb.DestroySecretVersionRequest{
+			Name: version.GetName(), Etag: version.GetEtag(),
+		}); err != nil {
+			return fmt.Errorf("failed to prune secret version: %w", err)
+		}
+	}
+	return nil
+}
+
+// validSecretPayload reports whether payload fits the Secret Manager size limits.
+func validSecretPayload(payload []byte) bool {
+	return len(payload) > 0 && len(payload) <= 64<<10
 }
 
 // Delete permanently removes the secret defined by collection and path.

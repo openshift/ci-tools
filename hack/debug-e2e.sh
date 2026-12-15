@@ -11,7 +11,7 @@ if [[ "${pull}" == "none" ]]; then
 	exit 1
 fi
 
-jobs=( $( oc --context app.ci --namespace ci get prowjobs --selector prow.k8s.io/job=pull-ci-openshift-ci-tools-master-e2e,prow.k8s.io/refs.pull="${pull}" -o 'jsonpath={.items[?(@.status.state=="pending")].metadata.name}' ) )
+jobs=( $( oc --context core-ci --namespace ci get prowjobs --selector prow.k8s.io/job=pull-ci-openshift-ci-tools-master-e2e,prow.k8s.io/refs.pull="${pull}" -o 'jsonpath={.items[?(@.status.state=="pending")].metadata.name}' ) )
 if [[ "${#jobs[@]}" -lt 1 ]]; then
 	echo "[INFO] No running e2e jobs found for pull ${pull}"
 	exit 0
@@ -19,7 +19,7 @@ fi
 
 echo "[INFO] Found ${#jobs[@]} running e2e jobs for pull ${pull}..."
 for job in "${jobs[@]}"; do
-	json="$( oc --context app.ci --namespace ci get prowjob "${job}" -o json )"
+	json="$( oc --context core-ci --namespace ci get prowjob "${job}" -o json )"
 	cluster="$( jq .spec.cluster --raw-output <<<"${json}" )"
 	echo "[INFO] Debugging job ${job}: build ID $( jq .status.build_id --raw-output <<<"${json}" ) on cluster ${cluster}"
 	echo "[INFO] Waiting for top-level ci-operator Pod to start running..."

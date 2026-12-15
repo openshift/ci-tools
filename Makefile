@@ -199,8 +199,8 @@ pr-deploy-configresolver:
 	$(eval USER=$(shell curl --fail -Ss https://api.github.com/repos/openshift/ci-tools/pulls/$(PULL_REQUEST)|jq -r .head.user.login))
 	$(eval BRANCH=$(shell curl --fail -Ss https://api.github.com/repos/openshift/ci-tools/pulls/$(PULL_REQUEST)|jq -r .head.ref))
 	$(eval RELEASE_BRANCH=$(shell curl --fail -Ss https://api.github.com/repos/openshift/release | jq -r .default_branch))
-	oc --context app.ci --as system:admin process -p USER=$(USER) -p BRANCH=$(BRANCH) -p PULL_REQUEST=$(PULL_REQUEST) -p RELEASE_BRANCH=$(RELEASE_BRANCH) -f hack/pr-deploy.yaml | oc  --context app.ci --as system:admin apply -f -
-	echo "server is at https://$$( oc  --context app.ci --as system:admin get route server -n ci-tools-$(PULL_REQUEST) -o jsonpath={.spec.host} )"
+	oc --context core-ci --as system:admin process -p USER=$(USER) -p BRANCH=$(BRANCH) -p PULL_REQUEST=$(PULL_REQUEST) -p RELEASE_BRANCH=$(RELEASE_BRANCH) -f hack/pr-deploy.yaml | oc  --context core-ci --as system:admin apply -f -
+	echo "server is at https://$$( oc  --context core-ci --as system:admin get route server -n ci-tools-$(PULL_REQUEST) -o jsonpath={.spec.host} )"
 .PHONY: pr-deploy
 
 pr-deploy-backporter:
@@ -223,9 +223,9 @@ pr-deploy-vault-secret-manager:
 pr-deploy-prpqr-ui:
 	$(eval USER=$(shell curl --fail -Ss https://api.github.com/repos/openshift/ci-tools/pulls/$(PULL_REQUEST)|jq -r .head.user.login))
 	$(eval BRANCH=$(shell curl --fail -Ss https://api.github.com/repos/openshift/ci-tools/pulls/$(PULL_REQUEST)|jq -r .head.ref))
-	oc --context app.ci --as system:admin process -p USER=$(USER) -p BRANCH=$(BRANCH) -p PULL_REQUEST=$(PULL_REQUEST) -f hack/pr-deploy-prpqr-ui.yaml | oc  --context app.ci --as system:admin apply -f -
-	oc --context app.ci --as system:admin start-build -n ci-tools-$(PULL_REQUEST) binaries
-	echo "server is at https://$$( oc  --context app.ci --as system:admin get route payload-testing-ui -n ci-tools-$(PULL_REQUEST) -o jsonpath={.spec.host} )/runs"
+	oc --context core-ci --as system:admin process -p USER=$(USER) -p BRANCH=$(BRANCH) -p PULL_REQUEST=$(PULL_REQUEST) -f hack/pr-deploy-prpqr-ui.yaml | oc  --context core-ci --as system:admin apply -f -
+	oc --context core-ci --as system:admin start-build -n ci-tools-$(PULL_REQUEST) binaries
+	echo "server is at https://$$( oc  --context core-ci --as system:admin get route payload-testing-ui -n ci-tools-$(PULL_REQUEST) -o jsonpath={.spec.host} )/runs"
 .PHONY: pr-deploy-prpqr-ui
 
 

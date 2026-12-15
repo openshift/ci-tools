@@ -45,6 +45,13 @@ In the bumping mode, it moves the development branch to promote to the version i
 promotion in the release branch that used to match the dev branch version and disabling promotion in the release branch
 that now matches the dev branch version.
 
+### Named releases
+
+When the tool retargets entries in the `releases` map, it only updates an `integration.name` or `candidate.version`
+that matches the source release (`5.2`) exactly or ends in it after a hyphen (`sriov-5.2`). Other values, such as
+explicit pins to older payloads, are preserved. `tag_specification`, promotion targets, and image references are
+updated as before.
+
 ## How is it deployed
 
 In the mirroring mode, the tool is executed regularly in

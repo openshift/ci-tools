@@ -20,7 +20,7 @@ mkdir -p "${data}/jira"
 mkdir -p "${data}/pd"
 
 function OC() {
-	oc --context app.ci --namespace ci --as system:admin "$@"
+	oc --context core-ci --namespace ci --as system:admin "$@"
 }
 
 os::log::info "Extracting production data we need to run sprint-automation..."

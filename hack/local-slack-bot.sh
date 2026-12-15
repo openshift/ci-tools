@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# This script connects to the placeholder service in the app.ci
+# This script connects to the placeholder service in the core-ci
 # cluster for the alpha version of the Slack bot, connecting it
 # to a local instance of the bot code running from the checked-
 # out code. This is necessary to allow for properly running the
@@ -24,12 +24,12 @@ data="${BASETMPDIR}/data"
 mkdir -p "${data}"
 
 function OC() {
-	oc --context app.ci --namespace ci --as system:admin "$@"
+	oc --context core-ci --namespace ci --as system:admin "$@"
 }
 
 os::log::info "Extracting production data we need to run the server..."
 OC extract secret/slack-credentials-dptp-bot-alpha --keys oauth_token,signing_secret --to "${data}"
-OC extract secret/config-updater --keys sa.config-updater.app.ci.config --to "${data}"
+OC extract secret/config-updater --keys sa.config-updater.core-ci.config --to "${data}"
 OC extract secret/jira-token-dptp-bot --keys token --to "${data}"
 OC extract configmap/slack-bot-keyword-list --keys config.yaml --to "${data}"
 
@@ -63,7 +63,7 @@ sleep 5
 os::log::info "Sending production traffic from Slack to the reverse proxy..."
 ssh -N -T root@127.0.0.1 -p 2222 -R "8888:127.0.0.1:8888" &
 
-export KUBECONFIG="${data}/sa.config-updater.app.ci.config"
+export KUBECONFIG="${data}/sa.config-updater.core-ci.config"
 
 os::log::info "Running the slack-bot server..."
 helpdesk_alias="U032D8MQZR6" # Update this to your slack userid in the dptp-robot-testing-space

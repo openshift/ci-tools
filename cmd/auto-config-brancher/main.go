@@ -44,7 +44,8 @@ type options struct {
 	assign      string
 	whitelist   string
 
-	managedReposConfig string
+	managedReposConfig        string
+	skipDerivedConfigBranches flagutil.Strings
 
 	promotion.FutureOptions
 	flagutil.GitHubOptions
@@ -54,6 +55,7 @@ func parseOptions() options {
 	var o options
 	fs := flag.NewFlagSet(os.Args[0], flag.ExitOnError)
 	o.FutureOptions.Bind(fs)
+	fs.Var(&o.skipDerivedConfigBranches, "skip-derived-config-branch", "Pass an org/repo to config-brancher to skip mirroring main/master to release-* (repeatable). If unset, config-brancher uses its defaults.")
 	fs.StringVar(&o.githubLogin, "github-login", githubLogin, "The GitHub username to use.")
 	fs.StringVar(&o.gitName, "git-name", "", "The name to use on the git commit. Requires --git-email. If not specified, uses the system default.")
 	fs.StringVar(&o.gitEmail, "git-email", "", "The email to use on the git commit. Requires --git-name. If not specified, uses the system default.")
@@ -87,6 +89,17 @@ func validateOptions(o options) error {
 		return err
 	}
 	return o.GitHubOptions.Validate(!o.Confirm)
+}
+
+func (o options) configBrancherArgs() []string {
+	args := []string{"--config-dir", "./ci-operator/config", "--current-release", o.CurrentRelease, "--skip-periodics"}
+	for _, release := range o.FutureReleases.Strings() {
+		args = append(args, "--future-release", release)
+	}
+	for _, repo := range o.skipDerivedConfigBranches.Strings() {
+		args = append(args, "--skip-derived-config-branch", repo)
+	}
+	return append(args, "--confirm")
 }
 
 func runAndCommitIfNeeded(stdout, stderr io.Writer, author, cmd string, args []string) (bool, error) {
@@ -164,15 +177,8 @@ func main() {
 
 	steps := []step{
 		{
-			command: "/usr/bin/config-brancher",
-			arguments: func() []string {
-				args := []string{"--config-dir", "./ci-operator/config", "--current-release", o.CurrentRelease, "--skip-periodics"}
-				for _, fr := range o.FutureReleases.Strings() {
-					args = append(args, "--future-release", fr)
-				}
-				args = append(args, "--confirm")
-				return args
-			}(),
+			command:   "/usr/bin/config-brancher",
+			arguments: o.configBrancherArgs(),
 		},
 		{
 			command: "/usr/bin/ci-operator-config-mirror",

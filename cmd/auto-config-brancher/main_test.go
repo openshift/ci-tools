@@ -3,8 +3,58 @@ package main
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"testing"
 )
+
+func TestConfigBrancherArgs(t *testing.T) {
+	testCases := []struct {
+		name         string
+		repositories []string
+		want         []string
+	}{
+		{
+			name: "use the config brancher defaults",
+			want: []string{
+				"--confirm",
+			},
+		},
+		{
+			name: "forward each repository exception",
+			repositories: []string{
+				"openshift/etcd",
+				"openshift/hypershift",
+			},
+			want: []string{
+				"--skip-derived-config-branch", "openshift/etcd",
+				"--skip-derived-config-branch", "openshift/hypershift",
+				"--confirm",
+			},
+		},
+	}
+
+	for _, testCase := range testCases {
+		var opts options
+		opts.CurrentRelease = "5.2"
+		if err := opts.FutureReleases.Set("5.3"); err != nil {
+			t.Fatalf("%s: set future release: %v", testCase.name, err)
+		}
+		for _, repo := range testCase.repositories {
+			if err := opts.skipDerivedConfigBranches.Set(repo); err != nil {
+				t.Fatalf("%s: add repository %q: %v", testCase.name, repo, err)
+			}
+		}
+		want := append([]string{
+			"--config-dir", "./ci-operator/config",
+			"--current-release", "5.2",
+			"--skip-periodics",
+			"--future-release", "5.3",
+		}, testCase.want...)
+		if got := opts.configBrancherArgs(); !slices.Equal(got, want) {
+			t.Errorf("%s: config-brancher args = %v, want %v", testCase.name, got, want)
+		}
+	}
+}
 
 func TestRunSteps(t *testing.T) {
 	testCases := []struct {

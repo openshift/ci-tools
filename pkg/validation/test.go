@@ -2,6 +2,7 @@ package validation
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -929,12 +930,13 @@ func validateCredentials(fieldRoot string, credentials []api.CredentialReference
 		}
 		if credential.MountPath == "" {
 			errs = append(errs, fmt.Errorf("%s.credentials[%d]: `mountPath` is required", fieldRoot, i))
-		} else if !filepath.IsAbs(credential.MountPath) {
+		} else if !path.IsAbs(credential.MountPath) {
 			errs = append(errs, fmt.Errorf("%s.credentials[%d].mountPath is not absolute: %s", fieldRoot, i, credential.MountPath))
 		}
 		for j, other := range credentials[i+1:] {
 			index := i + j + 1
-			if credential.MountPath == other.MountPath {
+			relation := util.CompareMountPaths(credential.MountPath, other.MountPath)
+			if relation == util.MountPathsEqual {
 				errs = append(errs, fmt.Errorf("%s.credentials[%d] and credentials[%d] mount to the same location (%s), which would result in a collision", fieldRoot, i, index, credential.MountPath))
 				continue
 			}
@@ -951,24 +953,10 @@ func validateCredentials(fieldRoot string, credentials []api.CredentialReference
 					}
 				}
 			}
-			// we can make a couple of assumptions here to improve our check:
-			//  - valid mount paths must be absolute paths
-			//  - given two absolute paths, a relative path between A and B will
-			//    never contain '..' if B is a subdirectory of A
-			relPath, err := filepath.Rel(other.MountPath, credential.MountPath)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("%s.credentials[%d] could not check relative path to credentials[%d] (%w)", fieldRoot, i, index, err))
-				continue
-			}
-			if !strings.Contains(relPath, "..") {
+			switch relation {
+			case util.MountPathContained:
 				errs = append(errs, fmt.Errorf("%s.credentials[%d] mounts at %s, which is under credentials[%d] (%s)", fieldRoot, i, credential.MountPath, index, other.MountPath))
-			}
-			relPath, err = filepath.Rel(credential.MountPath, other.MountPath)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("%s.credentials[%d] could not check relative path to credentials[%d] (%w)", fieldRoot, index, i, err))
-				continue
-			}
-			if !strings.Contains(relPath, "..") {
+			case util.MountPathContains:
 				errs = append(errs, fmt.Errorf("%s.credentials[%d] mounts at %s, which is under credentials[%d] (%s)", fieldRoot, index, other.MountPath, i, credential.MountPath))
 			}
 		}
@@ -1019,6 +1007,26 @@ func validateDependencies(fieldRoot string, dependencies []api.StepDependency) [
 			errs = append(errs, fmt.Errorf("%s.dependencies[%d].env targets an environment variable that is already set by another dependency", fieldRoot, i))
 		} else {
 			env.Insert(dependency.Env)
+		}
+		if dependency.MountPath != "" {
+			if !path.IsAbs(dependency.MountPath) {
+				errs = append(errs, fmt.Errorf("%s.dependencies[%d].mount_path is not absolute: %s", fieldRoot, i, dependency.MountPath))
+				continue
+			}
+			if strings.Contains(dependency.MountPath, "\x00") {
+				errs = append(errs, fmt.Errorf("%s.dependencies[%d].mount_path contains an invalid character: %q", fieldRoot, i, dependency.MountPath))
+			}
+			for j, other := range dependencies[i+1:] {
+				index := i + j + 1
+				switch util.CompareMountPaths(dependency.MountPath, other.MountPath) {
+				case util.MountPathsEqual:
+					errs = append(errs, fmt.Errorf("%s.dependencies[%d] and dependencies[%d] mount to the same location (%s)", fieldRoot, i, index, dependency.MountPath))
+				case util.MountPathContained:
+					errs = append(errs, fmt.Errorf("%s.dependencies[%d] mounts at %s, which is under dependencies[%d] (%s)", fieldRoot, i, dependency.MountPath, index, other.MountPath))
+				case util.MountPathContains:
+					errs = append(errs, fmt.Errorf("%s.dependencies[%d] mounts at %s, which is under dependencies[%d] (%s)", fieldRoot, index, other.MountPath, i, dependency.MountPath))
+				}
+			}
 		}
 	}
 	return errs

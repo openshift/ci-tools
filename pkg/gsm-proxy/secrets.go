@@ -295,6 +295,15 @@ func (c *GSMClient) Delete(ctx context.Context, collection, path string) error {
 	return nil
 }
 
+// GetUpdaterSA returns the latest updater service account credentials for collection.
+func (c *GSMClient) GetUpdaterSA(ctx context.Context, collection string) ([]byte, error) {
+	if !gsmvalidation.ValidateCollectionName(collection) {
+		return nil, errors.New("invalid collection name")
+	}
+	name := c.parent + "/secrets/" + gsmsecrets.GetUpdaterSASecretName(collection)
+	return gsmsecrets.GetSecretPayload(ctx, c.client, name)
+}
+
 // secretResourceName returns the GSM resource name for a valid, non-reserved collection secret.
 // For example, in project "test-project", collection "team" and path "aws/prod/password"
 // resolves to "projects/test-project/secrets/team__aws__prod__password".

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -42,6 +43,44 @@ import (
 func init() {
 	if err := imagev1.AddToScheme(scheme.Scheme); err != nil {
 		panic(fmt.Sprintf("failed to add imagev1 to scheme: %v", err))
+	}
+}
+
+// TestResolveInputs checks namespace sharing between sibling jobs with the same inputs.
+func TestResolveInputs(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		jobs     [2][]string
+		wantSame bool
+	}{
+		{name: "implicit and explicit amd64 share a namespace", jobs: [2][]string{{"src"}, {"test-amd64"}}, wantSame: true},
+		{name: "amd64-only and multiarch are isolated", jobs: [2][]string{{"test-amd64"}, {"test-amd64", "test-arm64"}}},
+		{name: "arm64-only and multiarch are isolated", jobs: [2][]string{{"test-arm64"}, {"test-amd64", "test-arm64"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var namespaces [2]string
+			for i, targets := range tc.jobs {
+				jobSpec := &api.JobSpec{JobSpec: downwardapi.JobSpec{Refs: &prowapi.Refs{Org: "org", Repo: "repo", BaseSHA: "sha"}}}
+				from := api.ImageStreamTagReference{Name: api.PipelineImageStream, Tag: "src"}
+				buildSteps := []api.Step{
+					steps.SourceStep(api.SourceStepConfiguration{To: "src"}, nil, nil, nil, jobSpec, nil, nil, nil),
+					steps.PodStep("test", steps.PodStepConfiguration{As: "test-amd64", From: from, NodeArchitecture: api.NodeArchitectureAMD64}, nil, nil, jobSpec, nil),
+					steps.PodStep("test", steps.PodStepConfiguration{As: "test-arm64", From: from, NodeArchitecture: api.NodeArchitectureARM64}, nil, nil, jobSpec, nil),
+				}
+				nodes, err := api.BuildPartialGraph(buildSteps, slices.Clone(targets))
+				if err != nil {
+					t.Fatal(err)
+				}
+				o := options{configSpec: &api.ReleaseBuildConfiguration{}, jobSpec: jobSpec}
+				if err := o.resolveInputs(buildSteps, nodes); err != nil {
+					t.Fatal(err)
+				}
+				namespaces[i] = jobSpec.Namespace()
+			}
+			if gotSame := namespaces[0] == namespaces[1]; gotSame != tc.wantSame {
+				t.Errorf("want same namespace: %t, got %q and %q", tc.wantSame, namespaces[0], namespaces[1])
+			}
+		})
 	}
 }
 

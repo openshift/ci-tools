@@ -843,6 +843,95 @@ func TestUpdateRelease(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "Do not update a named release that refers to another version",
+			input: &api.ReleaseBuildConfiguration{
+				InputConfiguration: api.InputConfiguration{
+					Releases: map[string]api.UnresolvedRelease{
+						"pinned-integration": {Integration: &api.Integration{Namespace: "ocp", Name: "4.21"}},
+						"initial-50": {
+							Candidate: &api.Candidate{
+								ReleaseDescriptor: api.ReleaseDescriptor{Product: api.ReleaseProductOCP, Relative: 1},
+								Stream:            api.ReleaseStreamCI,
+								Version:           "5.0",
+							},
+						},
+						"latest-422": {Candidate: &api.Candidate{ReleaseDescriptor: api.ReleaseDescriptor{Product: api.ReleaseProductOCP}, Stream: api.ReleaseStreamCI, Version: "4.22"}},
+					},
+				},
+			},
+			currentRelease: "5.2",
+			futureReleases: "5.3",
+			output: &api.ReleaseBuildConfiguration{
+				InputConfiguration: api.InputConfiguration{
+					Releases: map[string]api.UnresolvedRelease{
+						"pinned-integration": {Integration: &api.Integration{Namespace: "ocp", Name: "4.21"}},
+						"initial-50": {
+							Candidate: &api.Candidate{
+								ReleaseDescriptor: api.ReleaseDescriptor{Product: api.ReleaseProductOCP, Relative: 1},
+								Stream:            api.ReleaseStreamCI,
+								Version:           "5.0",
+							},
+						},
+						"latest-422": {Candidate: &api.Candidate{ReleaseDescriptor: api.ReleaseDescriptor{Product: api.ReleaseProductOCP}, Stream: api.ReleaseStreamCI, Version: "4.22"}},
+					},
+				},
+			},
+		},
+		{
+			name: "Do not update a named release that is not a hyphen-delimited variant of the current release",
+			input: &api.ReleaseBuildConfiguration{
+				InputConfiguration: api.InputConfiguration{
+					Releases: map[string]api.UnresolvedRelease{
+						"lookalike":   {Integration: &api.Integration{Namespace: "ocp", Name: "15.2"}},
+						"nonterminal": {Candidate: &api.Candidate{Version: "5.2.1"}},
+					},
+				},
+			},
+			currentRelease: "5.2",
+			futureReleases: "5.3",
+			output: &api.ReleaseBuildConfiguration{
+				InputConfiguration: api.InputConfiguration{
+					Releases: map[string]api.UnresolvedRelease{
+						"lookalike":   {Integration: &api.Integration{Namespace: "ocp", Name: "15.2"}},
+						"nonterminal": {Candidate: &api.Candidate{Version: "5.2.1"}},
+					},
+				},
+			},
+		},
+		{
+			name: "Update a named variant release and preserve its metadata",
+			input: &api.ReleaseBuildConfiguration{
+				InputConfiguration: api.InputConfiguration{
+					Releases: map[string]api.UnresolvedRelease{
+						"latest": {Integration: &api.Integration{Namespace: "ocp", Name: "sriov-5.2", IncludeBuiltImages: true}},
+						"initial": {
+							Candidate: &api.Candidate{
+								ReleaseDescriptor: api.ReleaseDescriptor{Product: api.ReleaseProductOCP, Relative: 1},
+								Stream:            api.ReleaseStreamCI,
+								Version:           "5.2",
+							},
+						},
+					},
+				},
+			},
+			currentRelease: "5.2",
+			futureReleases: "5.3",
+			output: &api.ReleaseBuildConfiguration{
+				InputConfiguration: api.InputConfiguration{
+					Releases: map[string]api.UnresolvedRelease{
+						"latest": {Integration: &api.Integration{Namespace: "ocp", Name: "sriov-5.3", IncludeBuiltImages: true}},
+						"initial": {
+							Candidate: &api.Candidate{
+								ReleaseDescriptor: api.ReleaseDescriptor{Product: api.ReleaseProductOCP, Relative: 1},
+								Stream:            api.ReleaseStreamCI,
+								Version:           "5.3",
+							},
+						},
+					},
+				},
+			},
+		},
 	}
 
 	for _, tc := range testCases {

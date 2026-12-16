@@ -244,17 +244,34 @@ func updateRelease(config *api.ReleaseBuildConfiguration, currentRelease, future
 		bumpCurrentToFuture(&config.ReleaseTagConfiguration.Name, currentRelease, futureRelease)
 	}
 	for name, release := range config.Releases {
-		if release.Integration != nil {
-			updated := *release.Integration
-			bumpCurrentToFuture(&updated.Name, currentRelease, futureRelease)
-			config.Releases[name] = api.UnresolvedRelease{Integration: &updated}
-		}
-		if release.Candidate != nil {
-			updated := *release.Candidate
-			bumpCurrentToFuture(&updated.Version, currentRelease, futureRelease)
-			config.Releases[name] = api.UnresolvedRelease{Candidate: &updated}
-		}
+		config.Releases[name] = updateNamedRelease(release, currentRelease, futureRelease)
 	}
+}
+
+// updateNamedRelease retargets the integration stream name and the candidate version of a
+// named release to futureRelease when they refer to currentRelease. Values that refer to
+// another release are preserved, together with the remaining release metadata.
+func updateNamedRelease(release api.UnresolvedRelease, currentRelease, futureRelease string) api.UnresolvedRelease {
+	updated := release
+	if release.Integration != nil && refersToCurrentRelease(release.Integration.Name, currentRelease) {
+		integration := *release.Integration
+		bumpCurrentToFuture(&integration.Name, currentRelease, futureRelease)
+		updated.Integration = &integration
+	}
+	if release.Candidate != nil && refersToCurrentRelease(release.Candidate.Version, currentRelease) {
+		candidate := *release.Candidate
+		bumpCurrentToFuture(&candidate.Version, currentRelease, futureRelease)
+		updated.Candidate = &candidate
+	}
+	return updated
+}
+
+// refersToCurrentRelease reports whether a release selector refers to currentRelease,
+// either directly ("5.2") or as a hyphen-delimited variant suffix ("hypershift-5.2").
+// Numeric lookalikes ("15.2") and versions that merely start with currentRelease
+// ("5.2.1") do not refer to it.
+func refersToCurrentRelease(selector, currentRelease string) bool {
+	return selector == currentRelease || strings.HasSuffix(selector, "-"+currentRelease)
 }
 
 // updateImages updates the release that is used for input images

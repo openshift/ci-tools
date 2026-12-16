@@ -1,0 +1,8 @@
+agent: kubernetes
+decorate: true
+decoration_config:
+  skip_cloning: true
+hidden: true
+name: pull-ci-org-repo-branch-test
+prowjob_defaults:
+  tenant_id: deck-internal

@@ -27,14 +27,16 @@ import (
 	"sigs.k8s.io/prow/pkg/pjutil"
 
 	cioperatorapi "github.com/openshift/ci-tools/pkg/api"
+	"github.com/openshift/ci-tools/pkg/jobconfig"
 )
 
 // OrgRepoBranchCommit represents a GitHub commit
 type OrgRepoBranchCommit struct {
-	Org    string
-	Repo   string
-	Branch string
-	Commit string
+	Org     string
+	Repo    string
+	Branch  string
+	Commit  string
+	Variant string
 }
 
 // Enqueuer allows the caller to Enqueue an OrgRepoBranchCommit
@@ -89,20 +91,21 @@ func newSource() (Enqueuer, source.Source) {
 func orcbToEvent(orbc OrgRepoBranchCommit) event.TypedGenericEvent[*prowv1.ProwJob] {
 	// The object type is irrelvant for us but we need to fulfill the client.Object interface
 	return event.TypedGenericEvent[*prowv1.ProwJob]{Object: &prowv1.ProwJob{ObjectMeta: metav1.ObjectMeta{
-		Name: fmt.Sprintf("%s|%s|%s|%s", orbc.Org, orbc.Repo, orbc.Branch, orbc.Commit),
+		Name: fmt.Sprintf("%s|%s|%s|%s|%s", orbc.Org, orbc.Repo, orbc.Branch, orbc.Commit, orbc.Variant),
 	}}}
 }
 
 func nameToORBC(name string) (*OrgRepoBranchCommit, error) {
 	split := strings.Split(name, "|")
-	if n := len(split); n != 4 {
-		return nil, fmt.Errorf("splitting string by '|' did not return four but %d results. This is a bug.", n)
+	if n := len(split); n != 5 {
+		return nil, fmt.Errorf("splitting string by '|' did not return five but %d results. This is a bug.", n)
 	}
 	return &OrgRepoBranchCommit{
-		Org:    split[0],
-		Repo:   split[1],
-		Branch: split[2],
-		Commit: split[3],
+		Org:     split[0],
+		Repo:    split[1],
+		Branch:  split[2],
+		Commit:  split[3],
+		Variant: split[4],
 	}, nil
 }
 
@@ -217,7 +220,7 @@ func (r *reconciler) getPromotionJob(orbc *OrgRepoBranchCommit) *prowv1.ProwJob 
 		if !postsubmit.Brancher.ShouldRun(orbc.Branch) {
 			continue
 		}
-		if !cioperatorapi.IsPromotionJob(postsubmit.Labels) {
+		if !cioperatorapi.IsPromotionJob(postsubmit.Labels) || postsubmit.Labels[jobconfig.ProwJobLabelVariant] != orbc.Variant {
 			continue
 		}
 		refs := prowv1.Refs{

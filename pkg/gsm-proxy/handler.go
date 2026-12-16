@@ -29,6 +29,8 @@ const (
 	UpdateSecretAction    = "update-secret"
 	DeleteSecretPattern   = "DELETE /api/v1/collections/{collection}/secrets/{path...}"
 	DeleteSecretAction    = "delete-secret"
+	GetUpdaterSAPattern   = "GET /api/v1/collections/{collection}/updater-service-account"
+	GetUpdaterSAAction    = "get-updater-service-account"
 )
 
 // Route is a collection endpoint: a ServeMux pattern containing a {collection} path
@@ -46,6 +48,11 @@ type ListSecretsResponse struct {
 // UpdateSecretResponse carries an optional warning after a successful update.
 type UpdateSecretResponse struct {
 	Warning string `json:"warning,omitempty"`
+}
+
+// UpdaterSAResponse carries the credentials as a base64-encoded JSON field.
+type UpdaterSAResponse struct {
+	Payload []byte `json:"payload"`
 }
 
 // ErrorResponse carries a fixed message without exposing upstream error details.
@@ -102,6 +109,13 @@ type UpdateSecretHandler struct {
 type DeleteSecretHandler struct {
 	Delete func(context.Context, string, string) error
 	Log    *logrus.Entry
+}
+
+// GetUpdaterSAHandler serves a collection's updater service account credentials.
+// It must be registered as a Route through NewServeMux.
+type GetUpdaterSAHandler struct {
+	GetUpdaterSA func(context.Context, string) ([]byte, error)
+	Log          *logrus.Entry
 }
 
 // NewServeMux returns an HTTP handler that passes each request to the matching route's handler.
@@ -195,6 +209,17 @@ func (h *DeleteSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ServeHTTP writes the updater service account credentials for the requested collection.
+func (h *GetUpdaterSAHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	payload, err := h.GetUpdaterSA(r.Context(), r.PathValue("collection"))
+	if err != nil {
+		writeSecretError(w, err, h.Log)
+		return
+	}
+	writeJSON(w, http.StatusOK, UpdaterSAResponse{Payload: payload})
 }
 
 // writeSecretError writes the fixed error response for an error returned by a secret operation:

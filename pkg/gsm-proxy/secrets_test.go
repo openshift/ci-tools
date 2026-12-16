@@ -109,6 +109,37 @@ func newTestGSMClient(t *testing.T, fake *fakeGSMServer) *GSMClient {
 	return client
 }
 
+func TestGSMClientGetUpdaterSA(t *testing.T) {
+	for _, tc := range []struct {
+		name, collection string
+		wantResource     string
+		wantPayload      []byte
+		upstreamErr      error
+		wantCode         codes.Code
+	}{
+		{name: "reads only the canonical latest version", collection: "psalajova-first-secret", wantResource: "projects/test-project/secrets/psalajova-first-secret__updater-service-account/versions/latest", wantPayload: []byte(`{"type":"service_account"}`)},
+		{name: "invalid collection does not reach GSM", collection: "foo__aws", wantCode: codes.Unknown},
+		{name: "missing credentials", collection: "team", wantResource: "projects/test-project/secrets/team__updater-service-account/versions/latest", upstreamErr: status.Error(codes.NotFound, "missing"), wantCode: codes.NotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := gsmsecrets.NewMockSecretManagerClient(gomock.NewController(t))
+			if tc.wantResource != "" {
+				upstream.EXPECT().AccessSecretVersion(gomock.Any(), &secretmanagerpb.AccessSecretVersionRequest{Name: tc.wantResource}).Return(
+					&secretmanagerpb.AccessSecretVersionResponse{Payload: &secretmanagerpb.SecretPayload{Data: tc.wantPayload}}, tc.upstreamErr,
+				)
+			}
+			client := &GSMClient{client: upstream, parent: "projects/test-project"}
+			payload, err := client.GetUpdaterSA(context.Background(), tc.collection)
+			if got := status.Code(err); got != tc.wantCode {
+				t.Errorf("status = %v, want %v (error: %v)", got, tc.wantCode, err)
+			}
+			if diff := cmp.Diff(tc.wantPayload, payload); diff != "" {
+				t.Errorf("unexpected payload (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestGSMClientList(t *testing.T) {
 	type page struct {
 		secretIDs     []string

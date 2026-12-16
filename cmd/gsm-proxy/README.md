@@ -69,6 +69,7 @@ sequenceDiagram
 | PUT | `/api/v1/collections/{collection}/secrets/{path...}` | Replace a secret's value, preserving metadata | Available |
 | PATCH | `/api/v1/collections/{collection}/secrets/{path...}` | Update a secret's metadata | Planned |
 | DELETE | `/api/v1/collections/{collection}/secrets/{path...}` | Delete a secret | Available |
+| GET | `/api/v1/collections/{collection}/updater-service-account` | Retrieve the latest updater service account credentials | Available |
 
 Create requires `metadata.jira_project`; `rotation_instructions` and `request_information` are optional.
 If writing the initial value fails, the proxy leaves the secret in place for manual recovery.
@@ -88,7 +89,7 @@ configure two replicas in the `ci` namespace on `core-ci`, exposed at
 
 The pods mount the ownership ConfigMap, Google service-account credentials, and a TLS serving
 certificate.
-The service account must not be able to read secret payloads (`secretmanager.versions.access`).
+The proxy service account must not be able to read ordinary secret payloads.
 
 ## Known limitations
 

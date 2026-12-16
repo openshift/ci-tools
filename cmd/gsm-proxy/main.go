@@ -175,6 +175,11 @@ func newServer(o *options, authorizer gsmproxy.Authorizer, client *gsmproxy.GSMC
 			Action:  gsmproxy.DeleteSecretAction,
 			Handler: &gsmproxy.DeleteSecretHandler{Delete: client.Delete, Log: log},
 		},
+		gsmproxy.Route{
+			Pattern: gsmproxy.GetUpdaterSAPattern,
+			Action:  gsmproxy.GetUpdaterSAAction,
+			Handler: &gsmproxy.GetUpdaterSAHandler{GetUpdaterSA: client.GetUpdaterSA, Log: log},
+		},
 	)
 	return &http.Server{
 		Addr:              o.listenAddr,

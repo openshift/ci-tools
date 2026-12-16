@@ -156,6 +156,31 @@ func TestNewServeMux(t *testing.T) {
 			wantAudit:  logrus.Fields{"action": DeleteSecretAction, "collection": "acm-qe", "secret": "aws/key", "user": "test-user", "status": http.StatusForbidden, "outcome": "forbidden"},
 		},
 		{
+			name:       "updater service account route requires a token",
+			method:     http.MethodGet,
+			path:       "/api/v1/collections/acm-qe/updater-service-account",
+			wantStatus: http.StatusUnauthorized,
+			wantAudit:  logrus.Fields{"action": GetUpdaterSAAction, "collection": "acm-qe", "status": http.StatusUnauthorized, "outcome": "unauthenticated"},
+		},
+		{
+			name:       "updater service account route enforces collection ownership",
+			method:     http.MethodGet,
+			path:       "/api/v1/collections/acm-qe/updater-service-account",
+			header:     "Bearer good",
+			authzErr:   ErrForbidden,
+			wantStatus: http.StatusForbidden,
+			wantAudit:  logrus.Fields{"action": GetUpdaterSAAction, "collection": "acm-qe", "user": "test-user", "status": http.StatusForbidden, "outcome": "forbidden"},
+		},
+		{
+			name:        "authorized caller reaches the updater service account route",
+			method:      http.MethodGet,
+			path:        "/api/v1/collections/acm-qe/updater-service-account",
+			header:      "Bearer good",
+			wantStatus:  http.StatusNoContent,
+			wantHandler: "get-updater-sa",
+			wantAudit:   logrus.Fields{"action": GetUpdaterSAAction, "collection": "acm-qe", "user": "test-user", "status": http.StatusNoContent, "outcome": "success"},
+		},
+		{
 			name:       "unknown path is not audited",
 			method:     http.MethodGet,
 			path:       "/api/v1/unknown",
@@ -197,6 +222,7 @@ func TestNewServeMux(t *testing.T) {
 				Route{Pattern: CreateSecretPattern, Action: CreateSecretAction, Handler: route("create")},
 				Route{Pattern: UpdateSecretPattern, Action: UpdateSecretAction, Handler: route("update")},
 				Route{Pattern: DeleteSecretPattern, Action: DeleteSecretAction, Handler: route("delete")},
+				Route{Pattern: GetUpdaterSAPattern, Action: GetUpdaterSAAction, Handler: route("get-updater-sa")},
 			)
 			request := httptest.NewRequest(tc.method, tc.path, nil)
 			if tc.header != "" {
@@ -614,6 +640,59 @@ type fakeUpdater struct {
 func (f *fakeUpdater) Update(_ context.Context, collection, path string, request UpdateSecretRequest) (error, error) {
 	f.called, f.collection, f.path, f.payload = true, collection, path, request.Payload
 	return f.cleanupErr, f.err
+}
+
+type fakeUpdaterSAReader struct {
+	collection string
+	payload    []byte
+	err        error
+}
+
+func (f *fakeUpdaterSAReader) GetUpdaterSA(_ context.Context, collection string) ([]byte, error) {
+	f.collection = collection
+	return f.payload, f.err
+}
+
+func TestGetUpdaterSAHandlerServeHTTP(t *testing.T) {
+	const detail = "private backend detail"
+	for _, tc := range []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantBody   string
+	}{
+		{name: "success returns base64 credentials", wantStatus: http.StatusOK, wantBody: `{"payload":"ZXhhbXBsZQ=="}`},
+		{name: "missing credentials", err: status.Error(codes.NotFound, detail), wantStatus: http.StatusNotFound, wantBody: `{"error":"the secret does not exist"}`},
+		{name: "backend denial is sanitized", err: status.Error(codes.PermissionDenied, detail), wantStatus: http.StatusInternalServerError, wantBody: `{"error":"the request could not be completed"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, hook := logrustest.NewNullLogger()
+			reader := &fakeUpdaterSAReader{payload: []byte("example"), err: tc.err}
+			handler := &GetUpdaterSAHandler{GetUpdaterSA: reader.GetUpdaterSA, Log: logrus.NewEntry(logger)}
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/collections/team/updater-service-account", nil)
+			request.SetPathValue("collection", "team")
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+
+			if recorder.Code != tc.wantStatus {
+				t.Errorf("status = %d, want %d", recorder.Code, tc.wantStatus)
+			}
+			if reader.collection != "team" {
+				t.Errorf("collection = %q, want team", reader.collection)
+			}
+			if got := recorder.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
+			}
+			if diff := cmp.Diff(tc.wantBody+"\n", recorder.Body.String()); diff != "" {
+				t.Errorf("unexpected response (-want +got):\n%s", diff)
+			}
+			for _, entry := range hook.AllEntries() {
+				if strings.Contains(fmt.Sprint(entry.Message, entry.Data), detail) {
+					t.Error("logs leaked upstream error details")
+				}
+			}
+		})
+	}
 }
 
 func TestDeleteSecretHandlerServeHTTP(t *testing.T) {

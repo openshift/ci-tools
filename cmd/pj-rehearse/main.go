@@ -190,6 +190,7 @@ type options struct {
 	kubernetesOptions prowflagutil.KubernetesOptions
 	noTemplates       bool
 	noRegistry        bool
+	publishedJobsPath string
 
 	normalLimit           int
 	moreLimit             int
@@ -228,6 +229,7 @@ func gatherOptions() (options, error) {
 	o.kubernetesOptions.AddFlags(fs)
 	fs.BoolVar(&o.noTemplates, "no-templates", false, "If true, do not attempt to compare templates")
 	fs.BoolVar(&o.noRegistry, "no-registry", false, "If true, do not attempt to compare step registry content")
+	fs.StringVar(&o.publishedJobsPath, "additional-job-config-path", "", "Read published job definitions from this path and regenerate jobs for changed managed CI configs")
 
 	fs.IntVar(&o.normalLimit, "normal-limit", 10, "Upper limit of jobs attempted to rehearse with normal command (if more jobs are being touched, only this many will be rehearsed)")
 	fs.IntVar(&o.moreLimit, "more-limit", 20, "Upper limit of jobs attempted to rehearse with more command (if more jobs are being touched, only this many will be rehearsed)")
@@ -328,6 +330,7 @@ func rehearsalConfigFromOptions(o options) rehearse.RehearsalConfig {
 		ProwjobKubeconfig:  o.prowjobKubeconfig,
 		KubernetesOptions:  o.kubernetesOptions,
 		NoRegistry:         o.noRegistry,
+		PublishedJobsPath:  o.publishedJobsPath,
 		DryRun:             o.dryRun,
 		NormalLimit:        o.normalLimit,
 		MoreLimit:          o.moreLimit,

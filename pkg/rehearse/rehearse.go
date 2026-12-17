@@ -2,7 +2,9 @@ package rehearse
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -43,7 +45,8 @@ type RehearsalConfig struct {
 	ProwjobNamespace string
 	PodNamespace     string
 
-	NoRegistry bool
+	NoRegistry        bool
+	PublishedJobsPath string
 
 	NormalLimit int
 	MoreLimit   int
@@ -118,12 +121,34 @@ func (r RehearsalConfig) DetermineAffectedJobs(candidate RehearsalCandidate, can
 		logger.Infof("determineAffectedJobs ran in %s", time.Since(start).Truncate(time.Second))
 	}()
 
-	prConfig, err := config.GetAllConfigs(candidatePath)
+	baseSHA := candidate.base.sha
+	loader := releaseConfigLoader{rehearsal: r}
+	var published *prowconfig.Config
+	if r.PublishedJobsPath != "" {
+		files, err := config.GetChangedCIOperatorConfigFiles(candidatePath, baseSHA)
+		if err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("could not determine changed ci-operator config files: %w", err)
+		}
+		published, err = config.LoadReleaseProwConfig(candidatePath, r.PublishedJobsPath)
+		if err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("could not load published job configuration: %w", err)
+		}
+		loader.regenerated = sets.New[api.Metadata]()
+		loader.changedConfigs = sets.New[string]()
+		for _, file := range files {
+			extension := filepath.Ext(file)
+			if extension == ".yaml" || extension == ".yml" {
+				loader.changedConfigs.Insert(strings.TrimSuffix(filepath.Base(file), extension) + ".yaml")
+			}
+		}
+		loader.indexPublishedClusters(&published.JobConfig)
+	}
+
+	prConfig, err := loader.load(candidatePath)
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("could not load configuration from candidate revision of release repo: %w", err)
 	}
-	baseSHA := candidate.base.sha
-	masterConfig, err := config.GetAllConfigsFromSHA(candidatePath, baseSHA)
+	masterConfig, err := config.LoadReleaseConfigFromSHA(candidatePath, baseSHA, loader.load)
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("could not load configuration from base revision of release repo: %w", err)
 	}
@@ -132,6 +157,12 @@ func (r RehearsalConfig) DetermineAffectedJobs(candidate RehearsalCandidate, can
 	presubmits.AddAll(diffs.GetChangedPresubmits(masterConfig.Prow, prConfig.Prow, logger), config.ChangedPresubmit)
 	periodics := config.Periodics{}
 	periodics.AddAll(diffs.GetChangedPeriodics(masterConfig.Prow, prConfig.Prow, logger), config.ChangedPeriodic)
+
+	if published != nil {
+		// Exclude entire regenerated configs, even when EFS predates both revisions.
+		addFallbackJobs(&prConfig.Prow.JobConfig, &masterConfig.Prow.JobConfig, &published.JobConfig, loader.regenerated)
+	}
+
 	var restrictNetworkAccessFalseJobs []string
 
 	// We can only detect changes if we managed to load both ci-operator config versions
@@ -162,7 +193,50 @@ func (r RehearsalConfig) DetermineAffectedJobs(candidate RehearsalCandidate, can
 		periodics.AddAll(periodicsForRegistry, config.ChangedRegistryContent)
 	}
 
-	return prConfig, filterPresubmits(presubmits, restrictNetworkAccessFalseJobs, logger), filterPeriodics(periodics, restrictNetworkAccessFalseJobs, logger), restrictNetworkAccessFalseJobs, nil
+	presubmits = filterPresubmits(presubmits, restrictNetworkAccessFalseJobs, logger)
+	periodics = filterPeriodics(periodics, restrictNetworkAccessFalseJobs, logger)
+	if err := loader.validateClusters(presubmits, periodics); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	return prConfig, presubmits, periodics, restrictNetworkAccessFalseJobs, nil
+}
+
+// addFallbackJobs skips regenerated sources and names already present in either revision.
+func addFallbackJobs(candidate, base, fallback *prowconfig.JobConfig, regenerated sets.Set[api.Metadata]) {
+	if candidate.PresubmitsStatic == nil {
+		candidate.PresubmitsStatic = make(map[string][]prowconfig.Presubmit)
+	}
+	for repo, jobs := range fallback.PresubmitsStatic {
+		definedNames := sets.New[string]()
+		if base != nil {
+			for _, job := range base.PresubmitsStatic[repo] {
+				definedNames.Insert(job.Name)
+			}
+		}
+		for _, job := range candidate.PresubmitsStatic[repo] {
+			definedNames.Insert(job.Name)
+		}
+		for _, job := range jobs {
+			if !definedNames.Has(job.Name) && !regenerated.Has(presubmitMetadata(repo, &job)) {
+				candidate.PresubmitsStatic[repo] = append(candidate.PresubmitsStatic[repo], job)
+			}
+		}
+	}
+
+	definedNames := sets.New[string]()
+	if base != nil {
+		for _, job := range base.Periodics {
+			definedNames.Insert(job.Name)
+		}
+	}
+	for _, job := range candidate.Periodics {
+		definedNames.Insert(job.Name)
+	}
+	for _, job := range fallback.Periodics {
+		if !definedNames.Has(job.Name) && !regenerated.Has(periodicMetadata(&job)) {
+			candidate.Periodics = append(candidate.Periodics, job)
+		}
+	}
 }
 
 func (r RehearsalConfig) SetupJobs(candidate RehearsalCandidate, candidatePath string, prConfig *config.ReleaseRepoConfig, presubmits config.Presubmits, periodics config.Periodics, limit int, logger *logrus.Entry) (*config.ReleaseRepoConfig, *prowapi.Refs, []*prowconfig.Presubmit, error) {
@@ -215,21 +289,19 @@ func (r RehearsalConfig) SetupJobs(candidate RehearsalCandidate, candidatePath s
 	return prConfig, prRefs, presubmitsToRehearse, nil
 }
 
+// createResolver loads registry inputs for generation and inlining independently of registry change detection.
 func (r RehearsalConfig) createResolver(candidatePath string) (registry.Resolver, error) {
-	var registryRefs registry.ReferenceByName
-	var chains registry.ChainByName
-	var workflows registry.WorkflowByName
-	var observers registry.ObserverByName
-	var clusterProfiles api.ClusterProfiles
-	if !r.NoRegistry {
-		var err error
-		registryRefs, chains, workflows, clusterProfiles, _, _, observers, err = load.Registry(filepath.Join(candidatePath, config.RegistryPath), load.RegistryFlag(0))
-		if err != nil {
-			return nil, fmt.Errorf("could not load step registry: %w", err)
+	path := filepath.Join(candidatePath, config.RegistryPath)
+	if r.NoRegistry {
+		if _, err := os.Stat(path); r.PublishedJobsPath == "" || errors.Is(err, os.ErrNotExist) {
+			return registry.NewResolver(nil, nil, nil, nil, api.ClusterProfiles{}), nil
 		}
 	}
-	resolver := registry.NewResolver(registryRefs, chains, workflows, observers, clusterProfiles)
-	return resolver, nil
+	refs, chains, workflows, profiles, _, _, observers, err := load.Registry(path, load.RegistryFlag(0))
+	if err != nil {
+		return nil, fmt.Errorf("could not load step registry: %w", err)
+	}
+	return registry.NewResolver(refs, chains, workflows, observers, profiles), nil
 }
 
 func (r RehearsalConfig) AbortAllRehearsalJobs(org, repo string, number int, logger *logrus.Entry) {

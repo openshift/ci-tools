@@ -141,9 +141,8 @@ func GetAllConfigs(releaseRepoPath string) (*ReleaseRepoConfig, error) {
 		errs = append(errs, fmt.Errorf("failed to load ci-operator configuration from release repo: %w", err))
 	}
 
-	prowConfigPath := filepath.Join(releaseRepoPath, ConfigInRepoPath)
 	prowJobConfigPath := filepath.Join(releaseRepoPath, JobConfigInRepoPath)
-	config.Prow, err = prowconfig.Load(prowConfigPath, []string{prowJobConfigPath}, []string{filepath.Dir(prowConfigPath)}, SupplementalProwConfigFileName)
+	config.Prow, err = LoadReleaseProwConfig(releaseRepoPath, prowJobConfigPath)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("failed to load Prow configuration from release repo: %w", err))
 	}
@@ -151,12 +150,21 @@ func GetAllConfigs(releaseRepoPath string) (*ReleaseRepoConfig, error) {
 	return config, utilerrors.NewAggregate(errs)
 }
 
+// LoadReleaseProwConfig applies the checkout's Prow configuration to the given job config path.
+func LoadReleaseProwConfig(releaseRepoPath, jobConfigPath string) (*prowconfig.Config, error) {
+	prowConfigPath := filepath.Join(releaseRepoPath, ConfigInRepoPath)
+	return prowconfig.Load(prowConfigPath, []string{jobConfigPath}, []string{filepath.Dir(prowConfigPath)}, SupplementalProwConfigFileName)
+}
+
 // GetAllConfigsFromSHA loads all configuration from given SHA revision of the release repo (usually openshift/release).
 // This method checks out the given revision before the configuration is loaded, and then checks out back the saved
-// revision that was checked out in the working copy when this method was called. Errors occurred during these git
-// manipulations are propagated in the error return value. Errors occurred during the actual config loading are not
-// propagated, but the returned struct field will have a nil value in the appropriate field. The error is only logged.
+// revision that was checked out in the working copy when this method was called.
 func GetAllConfigsFromSHA(releaseRepoPath, sha string) (*ReleaseRepoConfig, error) {
+	return LoadReleaseConfigFromSHA(releaseRepoPath, sha, GetAllConfigs)
+}
+
+// LoadReleaseConfigFromSHA runs the loader against a specific revision and restores the original checkout.
+func LoadReleaseConfigFromSHA(releaseRepoPath, sha string, loadConfigs func(string) (*ReleaseRepoConfig, error)) (*ReleaseRepoConfig, error) {
 	currentSHA, err := revParse(releaseRepoPath, "HEAD")
 	if err != nil {
 		return nil, fmt.Errorf("failed to get SHA of current HEAD: %w", err)
@@ -173,7 +181,7 @@ func GetAllConfigsFromSHA(releaseRepoPath, sha string) (*ReleaseRepoConfig, erro
 	}
 
 	var errs []error
-	config, err := GetAllConfigs(releaseRepoPath)
+	config, err := loadConfigs(releaseRepoPath)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("failed to get all configs: %w", err))
 	}
@@ -259,6 +267,15 @@ func GetChangedRegistrySteps(path, baseRev string, graph registry.NodeByName) ([
 
 func GetAddedConfigs(path, baseRev string) ([]string, error) {
 	return getRevChanges(path, CiopConfigInRepoPath, baseRev, true, true)
+}
+
+// GetChangedCIOperatorConfigFiles includes deletions so callers can load the old definitions from base.
+func GetChangedCIOperatorConfigFiles(path, baseRev string) ([]string, error) {
+	diff, err := git(path, "diff", "--name-only", "-z", "--no-renames", baseRev, "HEAD", "--", CiopConfigInRepoPath)
+	if err != nil || diff == "" {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(diff, "\x00"), "\x00"), nil
 }
 
 func GetAddedProwConfigs(path, baseRev string) ([]string, error) {

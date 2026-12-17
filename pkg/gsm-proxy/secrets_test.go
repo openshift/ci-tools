@@ -23,6 +23,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"k8s.io/utils/ptr"
 
 	gsmsecrets "github.com/openshift/ci-tools/pkg/gsm-secrets"
 )
@@ -33,6 +34,9 @@ type fakeGSMServer struct {
 	secret     *secretmanagerpb.Secret
 	getError   error
 	getRequest *secretmanagerpb.GetSecretRequest
+
+	updateError   error
+	updateRequest *secretmanagerpb.UpdateSecretRequest
 
 	deleteError   error
 	deleteRequest *secretmanagerpb.DeleteSecretRequest
@@ -54,6 +58,11 @@ func (s *fakeGSMServer) ListSecrets(ctx context.Context, request *secretmanagerp
 func (s *fakeGSMServer) GetSecret(_ context.Context, request *secretmanagerpb.GetSecretRequest) (*secretmanagerpb.Secret, error) {
 	s.getRequest = request
 	return s.secret, s.getError
+}
+
+func (s *fakeGSMServer) UpdateSecret(_ context.Context, request *secretmanagerpb.UpdateSecretRequest) (*secretmanagerpb.Secret, error) {
+	s.updateRequest = request
+	return request.GetSecret(), s.updateError
 }
 
 func (s *fakeGSMServer) DeleteSecret(_ context.Context, request *secretmanagerpb.DeleteSecretRequest) (*emptypb.Empty, error) {
@@ -486,6 +495,72 @@ func TestGSMClientCreate(t *testing.T) {
 			}
 			if got := status.Code(err); got != tc.wantCode {
 				t.Errorf("error code = %v, want %v (error: %v)", got, tc.wantCode, err)
+			}
+		})
+	}
+}
+
+func TestGSMClientUpdateMetadata(t *testing.T) {
+	const name = "projects/test-project/secrets/team__aws__prod__key"
+	for _, tc := range []struct {
+		name       string
+		path       string
+		request    UpdateSecretMetadataRequest
+		getErr     error
+		updateErr  error
+		noEtag     bool
+		wantErr    error
+		wantCode   codes.Code
+		wantGet    bool
+		wantUpdate map[string]string
+	}{
+		{name: "change rotation only", request: UpdateSecretMetadataRequest{RotationInstructions: ptr.To("new")}, wantGet: true, wantUpdate: map[string]string{rotationInstructionsAnnotation: "new", requestInformationAnnotation: "ticket", "other": "keep"}},
+		{name: "clear request and leave rotation", request: UpdateSecretMetadataRequest{RequestInformation: ptr.To("")}, wantGet: true, wantUpdate: map[string]string{rotationInstructionsAnnotation: "old", "other": "keep"}},
+		{name: "change both", request: UpdateSecretMetadataRequest{RotationInstructions: ptr.To("new"), RequestInformation: ptr.To("new ticket")}, wantGet: true, wantUpdate: map[string]string{rotationInstructionsAnnotation: "new", requestInformationAnnotation: "new ticket", "other": "keep"}},
+		{name: "empty patch", wantErr: ErrInvalidSecretMetadata},
+		{name: "reserved path", path: "aws/updater-service-account", request: UpdateSecretMetadataRequest{RequestInformation: ptr.To("new")}, wantErr: ErrInvalidSecretPath},
+		{name: "combined annotations over limit", request: UpdateSecretMetadataRequest{RequestInformation: ptr.To(strings.Repeat("é", 8<<10))}, wantGet: true, wantErr: ErrInvalidSecretMetadata},
+		{name: "missing secret", request: UpdateSecretMetadataRequest{RequestInformation: ptr.To("new")}, getErr: status.Error(codes.NotFound, "missing"), wantGet: true, wantCode: codes.NotFound},
+		{name: "missing etag prevents unguarded write", request: UpdateSecretMetadataRequest{RequestInformation: ptr.To("new")}, noEtag: true, wantGet: true, wantCode: codes.Unknown},
+		{name: "concurrent edit prevents overwrite", request: UpdateSecretMetadataRequest{RequestInformation: ptr.To("")}, updateErr: status.Error(codes.FailedPrecondition, "etag mismatch"), wantGet: true, wantCode: codes.FailedPrecondition, wantUpdate: map[string]string{rotationInstructionsAnnotation: "old", "other": "keep"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			secret := &secretmanagerpb.Secret{Etag: "etag-1", Labels: map[string]string{jiraProjectLabel: "dptp"}, Annotations: map[string]string{rotationInstructionsAnnotation: "old", requestInformationAnnotation: "ticket", "other": "keep"}}
+			if tc.noEtag {
+				secret.Etag = ""
+			}
+			fake := &fakeGSMServer{secret: secret, getError: tc.getErr, updateError: tc.updateErr}
+			client := newTestGSMClient(t, fake)
+			path := tc.path
+			if path == "" {
+				path = "aws/prod/key"
+			}
+			err := client.UpdateMetadata(context.Background(), "team", path, tc.request)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("error = %v, want %v", err, tc.wantErr)
+				}
+			} else if status.Code(err) != tc.wantCode {
+				t.Fatalf("error = %v, want code %v", err, tc.wantCode)
+			}
+			if (fake.getRequest != nil) != tc.wantGet || (tc.wantGet && fake.getRequest.GetName() != name) {
+				t.Errorf("unexpected get request: %v", fake.getRequest)
+			}
+			update := fake.updateRequest
+			if (update == nil) != (tc.wantUpdate == nil) {
+				t.Fatalf("unexpected update request: %v", update)
+			}
+			if update == nil {
+				return
+			}
+			if diff := cmp.Diff(tc.wantUpdate, update.GetSecret().GetAnnotations()); diff != "" {
+				t.Errorf("annotations mismatch (-want +got): %s", diff)
+			}
+			if diff := cmp.Diff([]string{"annotations"}, update.GetUpdateMask().GetPaths()); diff != "" {
+				t.Errorf("field mask mismatch (-want +got): %s", diff)
+			}
+			if updated := update.GetSecret(); updated.GetName() != name || updated.GetEtag() != "etag-1" || len(updated.GetLabels()) != 0 {
+				t.Errorf("unexpected update target: %v", updated)
 			}
 		})
 	}

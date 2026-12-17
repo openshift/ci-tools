@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"regexp"
 	"sort"
 	"strconv"
@@ -13,8 +14,10 @@ import (
 
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
+	"github.com/googleapis/gax-go/v2"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	gsmsecrets "github.com/openshift/ci-tools/pkg/gsm-secrets"
 	gsmvalidation "github.com/openshift/ci-tools/pkg/gsm-validation"
@@ -32,7 +35,7 @@ var ErrInvalidSecretPath = errors.New("invalid secret path")
 // ErrInvalidSecretPayload is returned when a secret payload is empty or exceeds the GSM size limit.
 var ErrInvalidSecretPayload = errors.New("invalid secret payload")
 
-// ErrInvalidSecretMetadata is returned when annotations exceed the GSM limit or the Jira project label is missing or invalid.
+// ErrInvalidSecretMetadata is returned for an empty metadata update, oversized annotations, or an invalid Jira project label.
 var ErrInvalidSecretMetadata = errors.New("invalid secret metadata")
 
 // errInitialVersionWrite indicates that the secret was created but its first version could not be confirmed.
@@ -54,6 +57,12 @@ type UpdateSecretRequest struct {
 	Payload []byte `json:"payload"`
 }
 
+// UpdateSecretMetadataRequest specifies annotations to replace. An omitted field is unchanged; an empty string clears it.
+type UpdateSecretMetadataRequest struct {
+	RotationInstructions *string `json:"rotation_instructions,omitempty"`
+	RequestInformation   *string `json:"request_information,omitempty"`
+}
+
 // SecretMetadata contains the supported ownership and rotation metadata of a secret.
 type SecretMetadata struct {
 	JiraProject          string `json:"jira_project"`
@@ -69,9 +78,10 @@ type SecretDescription struct {
 
 // GSMClient performs secret operations using one Google client and project.
 type GSMClient struct {
-	client      gsmsecrets.SecretManagerClient
-	parent      string
-	closeClient func() error
+	client       gsmsecrets.SecretManagerClient
+	updateSecret func(context.Context, *secretmanagerpb.UpdateSecretRequest, ...gax.CallOption) (*secretmanagerpb.Secret, error)
+	parent       string
+	closeClient  func() error
 }
 
 // NewGSMClient opens a Secret Manager client for the configured project.
@@ -86,9 +96,10 @@ func NewGSMClient(ctx context.Context, config gsmsecrets.Config, opts ...option.
 		return nil, fmt.Errorf("failed to create GSM client: %w", err)
 	}
 	return &GSMClient{
-		client:      secretManagerClient,
-		parent:      gsmsecrets.GetProjectResourceString(config.ProjectIdString),
-		closeClient: secretManagerClient.Close,
+		client:       secretManagerClient,
+		updateSecret: secretManagerClient.UpdateSecret,
+		parent:       gsmsecrets.GetProjectResourceString(config.ProjectIdString),
+		closeClient:  secretManagerClient.Close,
 	}, nil
 }
 
@@ -170,16 +181,13 @@ func (c *GSMClient) Create(ctx context.Context, collection string, request Creat
 		return ErrInvalidSecretMetadata
 	}
 	annotations := map[string]string{}
-	annotationSize := 0
 	if metadata.RotationInstructions != "" {
 		annotations[rotationInstructionsAnnotation] = metadata.RotationInstructions
-		annotationSize += len(rotationInstructionsAnnotation) + len(metadata.RotationInstructions)
 	}
 	if metadata.RequestInformation != "" {
 		annotations[requestInformationAnnotation] = metadata.RequestInformation
-		annotationSize += len(requestInformationAnnotation) + len(metadata.RequestInformation)
 	}
-	if annotationSize >= 16<<10 {
+	if !validSecretAnnotations(annotations) {
 		return ErrInvalidSecretMetadata
 	}
 	if _, err := c.client.CreateSecret(ctx, &secretmanagerpb.CreateSecretRequest{
@@ -202,6 +210,59 @@ func (c *GSMClient) Create(ctx context.Context, collection string, request Creat
 		return errors.Join(errInitialVersionWrite, err)
 	}
 	return nil
+}
+
+// UpdateMetadata changes the supplied annotations on the secret defined by collection and path.
+// It preserves other annotations, labels, and secret versions and fails if the secret changed concurrently.
+func (c *GSMClient) UpdateMetadata(ctx context.Context, collection, path string, request UpdateSecretMetadataRequest) error {
+	name, err := c.secretResourceName(collection, path)
+	if err != nil {
+		return err
+	}
+	if request.RotationInstructions == nil && request.RequestInformation == nil {
+		return ErrInvalidSecretMetadata
+	}
+	secret, err := c.client.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: name})
+	if err != nil {
+		return fmt.Errorf("failed to get secret metadata: %w", err)
+	}
+	if secret.GetEtag() == "" {
+		return errors.New("cannot update secret metadata without an etag")
+	}
+	annotations := make(map[string]string, len(secret.GetAnnotations()))
+	maps.Copy(annotations, secret.GetAnnotations())
+	for key, value := range map[string]*string{
+		rotationInstructionsAnnotation: request.RotationInstructions,
+		requestInformationAnnotation:   request.RequestInformation,
+	} {
+		if value == nil {
+			continue
+		}
+		if *value == "" {
+			delete(annotations, key)
+			continue
+		}
+		annotations[key] = *value
+	}
+	if !validSecretAnnotations(annotations) {
+		return ErrInvalidSecretMetadata
+	}
+	if _, err := c.updateSecret(ctx, &secretmanagerpb.UpdateSecretRequest{
+		Secret:     &secretmanagerpb.Secret{Name: name, Etag: secret.GetEtag(), Annotations: annotations},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"annotations"}},
+	}); err != nil {
+		return fmt.Errorf("failed to update secret metadata: %w", err)
+	}
+	return nil
+}
+
+// validSecretAnnotations reports whether the annotations fit the Secret Manager size limit.
+func validSecretAnnotations(annotations map[string]string) bool {
+	size := 0
+	for key, value := range annotations {
+		size += len(key) + len(value)
+	}
+	return size < 16<<10
 }
 
 // Update writes a new value to the existing secret at collection and path without changing its

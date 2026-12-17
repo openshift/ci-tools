@@ -78,11 +78,11 @@ Update adds a new version to an existing secret and does not create missing secr
 It keeps the new version and the newest previous enabled version, and permanently destroys older
 enabled versions; disabled versions are left unchanged.
 If this cleanup fails after the new value is written, the response is `200 OK` with a `warning`.
-PATCH accepts `rotation_instructions` and `request_information` at the top level. Supply at least one.
-Omitted fields are unchanged, and an empty string clears the corresponding annotation. The Jira label
-and secret versions are unchanged. Success returns `204 No Content`; a concurrent change returns
-`409 Conflict`.
 
+PATCH accepts `jira_project`, `rotation_instructions`, and `request_information` at the top level.
+Supply at least one. Omitted fields are unchanged, and an empty string clears an annotation.
+`jira_project` must be a valid, non-empty lowercase label. Secret values and versions are unchanged.
+Success returns `204 No Content`; a concurrent change returns `409 Conflict`.
 
 `GET /healthz` provides a health check without authentication.
 

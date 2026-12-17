@@ -57,8 +57,10 @@ type UpdateSecretRequest struct {
 	Payload []byte `json:"payload"`
 }
 
-// UpdateSecretMetadataRequest specifies annotations to replace. An omitted field is unchanged; an empty string clears it.
+// UpdateSecretMetadataRequest specifies metadata to replace. Omitted fields are unchanged.
+// An empty string clears an annotation; JiraProject must be a valid, non-empty project label.
 type UpdateSecretMetadataRequest struct {
+	JiraProject          *string `json:"jira_project,omitempty"`
 	RotationInstructions *string `json:"rotation_instructions,omitempty"`
 	RequestInformation   *string `json:"request_information,omitempty"`
 }
@@ -212,14 +214,18 @@ func (c *GSMClient) Create(ctx context.Context, collection string, request Creat
 	return nil
 }
 
-// UpdateMetadata changes the supplied annotations on the secret defined by collection and path.
-// It preserves other annotations, labels, and secret versions and fails if the secret changed concurrently.
+// UpdateMetadata changes the supplied metadata on the secret defined by collection and path.
+// It preserves other metadata and secret versions and fails if the secret changed concurrently.
 func (c *GSMClient) UpdateMetadata(ctx context.Context, collection, path string, request UpdateSecretMetadataRequest) error {
 	name, err := c.secretResourceName(collection, path)
 	if err != nil {
 		return err
 	}
-	if request.RotationInstructions == nil && request.RequestInformation == nil {
+	updateAnnotations := request.RotationInstructions != nil || request.RequestInformation != nil
+	if request.JiraProject == nil && !updateAnnotations {
+		return ErrInvalidSecretMetadata
+	}
+	if request.JiraProject != nil && (*request.JiraProject == "none" || !jiraProjectPattern.MatchString(*request.JiraProject)) {
 		return ErrInvalidSecretMetadata
 	}
 	secret, err := c.client.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: name})
@@ -229,27 +235,39 @@ func (c *GSMClient) UpdateMetadata(ctx context.Context, collection, path string,
 	if secret.GetEtag() == "" {
 		return errors.New("cannot update secret metadata without an etag")
 	}
-	annotations := make(map[string]string, len(secret.GetAnnotations()))
-	maps.Copy(annotations, secret.GetAnnotations())
-	for key, value := range map[string]*string{
-		rotationInstructionsAnnotation: request.RotationInstructions,
-		requestInformationAnnotation:   request.RequestInformation,
-	} {
-		if value == nil {
-			continue
-		}
-		if *value == "" {
-			delete(annotations, key)
-			continue
-		}
-		annotations[key] = *value
+	updated := &secretmanagerpb.Secret{Name: name, Etag: secret.GetEtag()}
+	mask := &fieldmaskpb.FieldMask{}
+	if request.JiraProject != nil {
+		updated.Labels = make(map[string]string, len(secret.GetLabels())+1)
+		maps.Copy(updated.Labels, secret.GetLabels())
+		updated.Labels[jiraProjectLabel] = *request.JiraProject
+		mask.Paths = append(mask.Paths, "labels")
 	}
-	if !validSecretAnnotations(annotations) {
-		return ErrInvalidSecretMetadata
+	if updateAnnotations {
+		annotations := make(map[string]string, len(secret.GetAnnotations()))
+		maps.Copy(annotations, secret.GetAnnotations())
+		for key, value := range map[string]*string{
+			rotationInstructionsAnnotation: request.RotationInstructions,
+			requestInformationAnnotation:   request.RequestInformation,
+		} {
+			if value == nil {
+				continue
+			}
+			if *value == "" {
+				delete(annotations, key)
+				continue
+			}
+			annotations[key] = *value
+		}
+		if !validSecretAnnotations(annotations) {
+			return ErrInvalidSecretMetadata
+		}
+		updated.Annotations = annotations
+		mask.Paths = append(mask.Paths, "annotations")
 	}
 	if _, err := c.updateSecret(ctx, &secretmanagerpb.UpdateSecretRequest{
-		Secret:     &secretmanagerpb.Secret{Name: name, Etag: secret.GetEtag(), Annotations: annotations},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"annotations"}},
+		Secret:     updated,
+		UpdateMask: mask,
 	}); err != nil {
 		return fmt.Errorf("failed to update secret metadata: %w", err)
 	}

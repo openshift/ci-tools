@@ -109,7 +109,7 @@ type UpdateSecretHandler struct {
 	Log    *logrus.Entry
 }
 
-// UpdateSecretMetadataHandler updates the annotations of an existing secret.
+// UpdateSecretMetadataHandler updates the metadata of an existing secret.
 type UpdateSecretMetadataHandler struct {
 	UpdateMetadata func(context.Context, string, string, UpdateSecretMetadataRequest) error
 	Log            *logrus.Entry

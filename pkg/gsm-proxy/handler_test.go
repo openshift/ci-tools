@@ -570,7 +570,7 @@ func (f *fakeMetadataUpdater) UpdateMetadata(_ context.Context, collection, path
 }
 
 func TestUpdateSecretMetadataHandlerServeHTTP(t *testing.T) {
-	const body = `{"request_information":"","rotation_instructions":"private annotation"}`
+	const body = `{"jira_project":"other-project","request_information":"","rotation_instructions":"private annotation"}`
 	for _, tc := range []struct {
 		name, body, wantMessage string
 		err, authErr            error
@@ -583,7 +583,7 @@ func TestUpdateSecretMetadataHandlerServeHTTP(t *testing.T) {
 		{name: "missing secret", body: body, err: status.Error(codes.NotFound, "private backend detail"), wantStatus: http.StatusNotFound, wantMessage: MessageSecretNotFound, wantCall: true},
 		{name: "conflicting edit", body: body, err: status.Error(codes.FailedPrecondition, "private backend detail"), wantStatus: http.StatusConflict, wantMessage: MessageMetadataConflict, wantCall: true},
 		{name: "invalid metadata", body: `{}`, err: ErrInvalidSecretMetadata, wantStatus: http.StatusBadRequest, wantMessage: MessageBadMetadata, wantCall: true},
-		{name: "cannot update Jira project", body: `{"jira_project":"other"}`, wantStatus: http.StatusBadRequest, wantMessage: MessageBadMetadataBody},
+		{name: "reject non-string Jira project", body: `{"jira_project":42}`, wantStatus: http.StatusBadRequest, wantMessage: MessageBadMetadataBody},
 		{name: "cannot update value", body: `{"payload":"AP8K"}`, wantStatus: http.StatusBadRequest, wantMessage: MessageBadMetadataBody},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -604,7 +604,7 @@ func TestUpdateSecretMetadataHandlerServeHTTP(t *testing.T) {
 				if updater.collection != "team" || updater.path != "aws/prod/key" {
 					t.Errorf("unexpected update target: %s/%s", updater.collection, updater.path)
 				}
-				if tc.body == body && (updater.request.RequestInformation == nil || *updater.request.RequestInformation != "" || updater.request.RotationInstructions == nil || *updater.request.RotationInstructions != "private annotation") {
+				if tc.body == body && (updater.request.JiraProject == nil || *updater.request.JiraProject != "other-project" || updater.request.RequestInformation == nil || *updater.request.RequestInformation != "" || updater.request.RotationInstructions == nil || *updater.request.RotationInstructions != "private annotation") {
 					t.Error("patch did not preserve the submitted fields")
 				}
 			} else if updater.collection != "" {

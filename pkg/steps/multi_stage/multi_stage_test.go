@@ -85,6 +85,39 @@ func TestRequires(t *testing.T) {
 			api.InternalImageLink(api.PipelineImageStreamTagReferenceSource),
 		},
 	}, {
+		name: "observer needs an image, should have InternalImageLink",
+		config: api.ReleaseBuildConfiguration{
+			Images: api.ImageConfiguration{Items: []api.ProjectDirectoryImageBuildStepConfiguration{
+				{To: "observer-image"},
+			}},
+		},
+		steps: api.MultiStageTestConfigurationLiteral{
+			Observers: []api.Observer{{Name: "observe", From: "observer-image", Commands: "true"}},
+		},
+		req: []api.StepLink{
+			api.InternalImageLink("observer-image"),
+		},
+	}, {
+		name: "observer needs pipeline image, should have InternalImageLink",
+		steps: api.MultiStageTestConfigurationLiteral{
+			Observers: []api.Observer{{Name: "observe", From: "src", Commands: "true"}},
+		},
+		req: []api.StepLink{
+			api.InternalImageLink(api.PipelineImageStreamTagReferenceSource),
+		},
+	}, {
+		name: "observer uses from_image, should have InternalImageLink",
+		steps: api.MultiStageTestConfigurationLiteral{
+			Observers: []api.Observer{{
+				Name:      "observe",
+				FromImage: &api.ImageStreamTagReference{Namespace: "ns", Name: "image", Tag: "tag"},
+				Commands:  "true",
+			}},
+		},
+		req: []api.StepLink{
+			api.InternalImageLink("ns-image-tag"),
+		},
+	}, {
 		name:                      "step needs the lease proxy server",
 		leaseProxyServerAvailable: true,
 		req:                       []api.StepLink{api.LeaseProxyServerLink()},

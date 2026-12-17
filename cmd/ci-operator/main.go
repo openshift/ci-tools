@@ -377,7 +377,8 @@ type options struct {
 	branch       string
 	variant      string
 
-	injectTest string
+	injectTest               string
+	injectTestSourceCheckout bool
 
 	metadataRevision int
 
@@ -481,6 +482,7 @@ func bindOptions(flag *flag.FlagSet) *options {
 	flag.StringVar(&opt.variant, "variant", "", "Variant of the project's ci-operator config (used by configresolver)")
 
 	flag.StringVar(&opt.injectTest, "with-test-from", "", "Inject a test from another ci-operator config, specified by ORG/REPO@BRANCH{__VARIANT}:TEST or JSON (used by configresolver)")
+	flag.BoolVar(&opt.injectTestSourceCheckout, "with-test-from-source-checkout", false, "The injected test's source repository was added to the job's refs only so that its builds have a checkout; it is checked out but not resolved as a configuration to merge (used by configresolver)")
 
 	flag.StringVar(&opt.pullSecretPath, "image-import-pull-secret", "", "A set of dockercfg credentials used to import images for the tag_specification.")
 	flag.StringVar(&opt.pushSecretPath, "image-mirror-push-secret", "", "A set of dockercfg credentials used to mirror images for the promotion.")
@@ -528,7 +530,12 @@ func (o *options) Complete() error {
 	o.jobSpec = jobSpec
 	o.jobSpec.Target = target
 
-	info := o.getResolverInfo(jobSpec)
+	injectTest, err := o.getInjectTest()
+	if err != nil {
+		return err
+	}
+
+	info := o.getResolverInfo(jobSpec, injectTest)
 	o.resolverClient = server.NewResolverClient(o.resolverAddress)
 
 	if o.unresolvedConfigPath != "" && o.configSpecPath != "" {
@@ -540,11 +547,6 @@ func (o *options) Complete() error {
 
 	if o.enableSecretsStoreCSIDriver && o.gsmConfigPath == "" {
 		return fmt.Errorf("--gsm-config is required when --enable-secrets-store-csi-driver is enabled")
-	}
-
-	injectTest, err := o.getInjectTest()
-	if err != nil {
-		return err
 	}
 
 	var config *api.ReleaseBuildConfiguration
@@ -576,6 +578,9 @@ func (o *options) Complete() error {
 	}
 	o.configSpec = config
 	o.jobSpec.Metadata = config.Metadata
+	if err := validateConfigRefs(o.configSpec, o.jobSpec); err != nil {
+		return results.ForReason("validating_config").ForError(err)
+	}
 	mergedConfig := o.injectTest != ""
 	if err := validation.IsValidResolvedConfiguration(o.configSpec, mergedConfig); err != nil {
 		return results.ForReason("validating_config").ForError(err)
@@ -1188,7 +1193,12 @@ func (o *options) Run() (errs []error) {
 		return
 	}
 	o.metricsAgent.Record(metrics.NewInsightsEvent(metrics.InsightNamespaceCreated, metrics.Context{"namespace": o.namespace}))
-	info := o.getResolverInfo(o.jobSpec)
+	injectTestForInsight, err := o.getInjectTest()
+	if err != nil {
+		errs = append(errs, err)
+		return
+	}
+	info := o.getResolverInfo(o.jobSpec, injectTestForInsight)
 	o.metricsAgent.RecordConfigurationInsight(o.targets.values, o.promote, info.Org, info.Repo, info.Branch, info.Variant, o.baseNamespace, o.consoleHost, o.nodeName, o.clusterProfiles)
 
 	o.adjustLeaseAcquireTimeout()
@@ -2487,29 +2497,122 @@ func resolveGCSCredentialsSecret(jobSpec *api.JobSpec) string {
 	return api.GCSUploadCredentialsSecret
 }
 
-func (o *options) getResolverInfo(jobSpec *api.JobSpec) *api.Metadata {
-	// address and variant can only be set via options
-	info := &api.Metadata{Variant: o.variant}
+// validateConfigRefs ensures every ref-qualified build in the configuration has a
+// matching checkout in the job. Without one (e.g. a test injected with --with-test-from
+// whose source repository is not among the job's refs), the build has no source to run
+// against, and the graph would fail later with a much less obvious error.
+func validateConfigRefs(config *api.ReleaseBuildConfiguration, jobSpec *api.JobSpec) error {
+	refs := sets.New[string]()
+	if jobSpec.Refs != nil && jobSpec.Refs.Org != "" && jobSpec.Refs.Repo != "" {
+		refs.Insert(fmt.Sprintf("%s.%s", jobSpec.Refs.Org, jobSpec.Refs.Repo))
+	}
+	for _, ref := range jobSpec.ExtraRefs {
+		if ref.Org != "" && ref.Repo != "" {
+			refs.Insert(fmt.Sprintf("%s.%s", ref.Org, ref.Repo))
+		}
+	}
+	var errs []error
+	check := func(ref, field string) {
+		if ref == "" || refs.Has(ref) {
+			return
+		}
+		errs = append(errs, fmt.Errorf("%s is built from ref %q, which is not checked out in this job (add it as an extra ref)", field, ref))
+	}
+	for i := range config.Images.Items {
+		check(config.Images.Items[i].Ref, fmt.Sprintf("images[%d] %q", i, config.Images.Items[i].To))
+	}
+	for ref := range config.InputConfiguration.BuildRootImages {
+		check(ref, "build_roots")
+	}
+	for i, commands := range config.BinaryBuildCommandsList {
+		check(commands.Ref, fmt.Sprintf("binary_build_commands_list[%d]", i))
+	}
+	for i, commands := range config.TestBinaryBuildCommandsList {
+		check(commands.Ref, fmt.Sprintf("test_binary_build_commands_list[%d]", i))
+	}
+	for i, commands := range config.RpmBuildCommandsList {
+		check(commands.Ref, fmt.Sprintf("rpm_build_commands_list[%d]", i))
+	}
+	return utilerrors.NewAggregate(errs)
+}
 
+// isInjectedTestSourceCheckout reports whether ref is the checkout-only ref for the
+// injected test's source repository, i.e. the one the job generator added (and
+// announced with --with-test-from-source-checkout). A ref that merely has no pull
+// requests, such as a component pinned at a branch or SHA, is not checkout-only and
+// must still be resolved as a configuration.
+func isInjectedTestSourceCheckout(ref prowapi.Refs, injectTest *api.MetadataWithTest, sourceCheckout bool) bool {
+	if injectTest == nil || !sourceCheckout || len(ref.Pulls) > 0 {
+		return false
+	}
+	return ref.Org == injectTest.Org && ref.Repo == injectTest.Repo && ref.BaseRef == injectTest.Branch
+}
+
+// getResolverInfo builds the comma-separated org/repo/branch/variant lists that
+// identify, for every checked-out ref, which ci-operator configuration the resolver
+// should fetch and merge (see server.ResolveAndMergeConfigsAndInjectTest). The primary
+// ref (the subject of the job) uses the globally configured --variant; every other ref
+// (e.g. other PRs under test in a multi-PR job) has none.
+//
+// A test injected with --with-test-from may need its source repository checked out on
+// its own (see withInjectedSourceRef in pkg/controller/prpqr_reconciler) only so that
+// its build outputs have a checkout. When the job generator added such a ref it says so
+// with --with-test-from-source-checkout, and that ref is left out of the metadata: the
+// resolver fetches the injected test's configuration itself, using the injected test's
+// own metadata and variant, and an entry matching that metadata here would instead be
+// treated as the config the test is already part of, skipping the injection entirely.
+func (o *options) getResolverInfo(jobSpec *api.JobSpec, injectTest *api.MetadataWithTest) *api.Metadata {
 	allRefs := jobSpec.ExtraRefs
 	if jobSpec.Refs != nil {
 		allRefs = append([]prowapi.Refs{*jobSpec.Refs}, allRefs...)
 	}
 
-	// identify org, repo, and branch from refs object
-	for i, ref := range allRefs {
-		if ref.Org != "" && ref.Repo != "" && ref.BaseRef != "" {
-			info.Org += fmt.Sprintf("%s,", ref.Org)
-			info.Repo += fmt.Sprintf("%s,", ref.Repo)
-			info.Branch += fmt.Sprintf("%s,", ref.BaseRef)
-			if info.Variant != "" && i > 0 {
-				info.Variant = fmt.Sprintf("%s,", info.Variant)
-			}
+	// Never drop the primary ref, and keep every ref if excluding the injected
+	// test's checkout would leave nothing to resolve (e.g. a job that only checks
+	// out the injected test's own repository).
+	include := make([]bool, len(allRefs))
+	included := 0
+	for i := range allRefs {
+		primaryRef := jobSpec.Refs != nil && i == 0
+		include[i] = primaryRef || !isInjectedTestSourceCheckout(allRefs[i], injectTest, o.injectTestSourceCheckout)
+		if include[i] {
+			included++
 		}
 	}
-	info.Org = strings.TrimSuffix(info.Org, ",")
-	info.Repo = strings.TrimSuffix(info.Repo, ",")
-	info.Branch = strings.TrimSuffix(info.Branch, ",")
+	if included == 0 {
+		for i := range include {
+			include[i] = true
+		}
+	}
+
+	info := &api.Metadata{}
+	var orgs, repos, branches, variants []string
+	// identify org, repo, branch, and variant from the refs object
+	for i, ref := range allRefs {
+		if !include[i] {
+			continue
+		}
+		if ref.Org != "" && ref.Repo != "" && ref.BaseRef != "" {
+			orgs = append(orgs, ref.Org)
+			repos = append(repos, ref.Repo)
+			branches = append(branches, ref.BaseRef)
+			variant := ""
+			if i == 0 {
+				variant = o.variant
+			}
+			variants = append(variants, variant)
+		}
+	}
+	info.Org = strings.Join(orgs, ",")
+	info.Repo = strings.Join(repos, ",")
+	info.Branch = strings.Join(branches, ",")
+	if len(orgs) == 0 {
+		// No refs to identify a primary ref from: fall back to the flag directly,
+		// as when ci-operator is run locally against an explicit --org/--repo/--branch.
+		info.Variant = o.variant
+	} else {
+		info.Variant = strings.Join(variants, ",")
+	}
 
 	// if flags set, override previous values
 	if o.org != "" {

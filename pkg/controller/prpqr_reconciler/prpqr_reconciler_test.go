@@ -8,11 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/sirupsen/logrus"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/pointer"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakectrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -620,5 +622,161 @@ func (f *fakeDispatcherClient) ClusterForJob(jobName string) (string, error) {
 		return "", fmt.Errorf("job: %s not found", jobName)
 	} else {
 		return "build02", nil
+	}
+}
+
+// TestWithInjectedSourceRef is a regression test for /payload-job-with-prs runs that use
+// --with-test-from to borrow a test whose own project image had to be carried over by
+// api.ReleaseBuildConfiguration.WithPresubmitFrom (see pkg/api/config.go). That source
+// repository must be checked out as an extra ref, or the carried-over image build has
+// no source to build from.
+func TestWithInjectedSourceRef(t *testing.T) {
+	inject := &api.MetadataWithTest{
+		Metadata: api.Metadata{Org: "openshift", Repo: "vcf-migration-operator", Branch: "main", Variant: "4.21"},
+		Test:     "e2e-vsphere-vcf-migration",
+	}
+	prRefs := []prowv1.Refs{
+		{Org: "openshift", Repo: "installer", BaseRef: "main"},
+	}
+
+	testCases := []struct {
+		name        string
+		refs        []prowv1.Refs
+		ciopConfig  *api.ReleaseBuildConfiguration
+		expected    []prowv1.Refs
+		expectedErr string
+	}{
+		{
+			name:       "no images need the injected source: refs are untouched",
+			refs:       prRefs,
+			ciopConfig: &api.ReleaseBuildConfiguration{},
+			expected:   prRefs,
+		},
+		{
+			name: "an image needs the injected source: its repo is added as an extra ref",
+			refs: prRefs,
+			ciopConfig: &api.ReleaseBuildConfiguration{
+				Images: api.ImageConfiguration{
+					Items: []api.ProjectDirectoryImageBuildStepConfiguration{
+						{To: "vcf-migration-operator-openshift.vcf-migration-operator", Ref: "openshift.vcf-migration-operator"},
+					},
+				},
+			},
+			expected: append(append([]prowv1.Refs{}, prRefs...), prowv1.Refs{
+				Org:     "openshift",
+				Repo:    "vcf-migration-operator",
+				BaseRef: "main",
+			}),
+		},
+		{
+			name: "the injected repo is already present: it is not added twice",
+			refs: []prowv1.Refs{
+				{Org: "openshift", Repo: "vcf-migration-operator", BaseRef: "main"},
+			},
+			ciopConfig: &api.ReleaseBuildConfiguration{
+				Images: api.ImageConfiguration{
+					Items: []api.ProjectDirectoryImageBuildStepConfiguration{
+						{To: "vcf-migration-operator-openshift.vcf-migration-operator", Ref: "openshift.vcf-migration-operator"},
+					},
+				},
+			},
+			expected: []prowv1.Refs{
+				{Org: "openshift", Repo: "vcf-migration-operator", BaseRef: "main"},
+			},
+		},
+		{
+			name: "the injected test needs the source repo's checkout and build root, without any project image: its repo is added as an extra ref",
+			refs: prRefs,
+			ciopConfig: &api.ReleaseBuildConfiguration{
+				InputConfiguration: api.InputConfiguration{
+					BuildRootImages: map[string]api.BuildRootImageConfiguration{
+						"openshift.vcf-migration-operator": {FromRepository: true},
+					},
+				},
+				Tests: []api.TestStepConfiguration{{
+					As: "e2e-vsphere-vcf-migration",
+					MultiStageTestConfigurationLiteral: &api.MultiStageTestConfigurationLiteral{
+						Test: []api.LiteralTestStep{{
+							As:   "run",
+							From: "pipeline:src-openshift.vcf-migration-operator",
+						}},
+					},
+				}},
+			},
+			expected: append(append([]prowv1.Refs{}, prRefs...), prowv1.Refs{
+				Org:     "openshift",
+				Repo:    "vcf-migration-operator",
+				BaseRef: "main",
+			}),
+		},
+		{
+			name: "the injected repo is already checked out at another branch: the conflict is rejected",
+			refs: []prowv1.Refs{
+				{Org: "openshift", Repo: "vcf-migration-operator", BaseRef: "release-4.21"},
+			},
+			ciopConfig: &api.ReleaseBuildConfiguration{
+				InputConfiguration: api.InputConfiguration{
+					BuildRootImages: map[string]api.BuildRootImageConfiguration{
+						"openshift.vcf-migration-operator": {FromRepository: true},
+					},
+				},
+			},
+			expectedErr: "the job already checks out openshift/vcf-migration-operator@release-4.21",
+		},
+		{
+			name: "the injected repo's alias comes from its canonical_go_repository_list entry, not the scalar",
+			refs: prRefs,
+			ciopConfig: &api.ReleaseBuildConfiguration{
+				CanonicalGoRepository: pointer.StringPtr("github.com/openshift/installer"),
+				CanonicalGoRepositoryList: []api.RefRepository{
+					{Ref: "openshift.vcf-migration-operator", Repository: "github.com/openshift/vcf-migration-operator"},
+				},
+				InputConfiguration: api.InputConfiguration{
+					BuildRootImages: map[string]api.BuildRootImageConfiguration{
+						"openshift.vcf-migration-operator": {FromRepository: true},
+					},
+				},
+			},
+			expected: append(append([]prowv1.Refs{}, prRefs...), prowv1.Refs{
+				Org:       "openshift",
+				Repo:      "vcf-migration-operator",
+				BaseRef:   "main",
+				PathAlias: "github.com/openshift/vcf-migration-operator",
+			}),
+		},
+		{
+			name: "the base's scalar canonical_go_repository is not applied to the injected repo",
+			refs: prRefs,
+			ciopConfig: &api.ReleaseBuildConfiguration{
+				CanonicalGoRepository: pointer.StringPtr("github.com/openshift/installer"),
+				InputConfiguration: api.InputConfiguration{
+					BuildRootImages: map[string]api.BuildRootImageConfiguration{
+						"openshift.vcf-migration-operator": {FromRepository: true},
+					},
+				},
+			},
+			expected: append(append([]prowv1.Refs{}, prRefs...), prowv1.Refs{
+				Org:     "openshift",
+				Repo:    "vcf-migration-operator",
+				BaseRef: "main",
+			}),
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual, _, err := withInjectedSourceRef(tc.refs, tc.ciopConfig, inject)
+			if tc.expectedErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.expectedErr) {
+					t.Fatalf("expected error containing %q, got %v", tc.expectedErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.expected, actual); diff != "" {
+				t.Errorf("refs differ from expected:\n%s", diff)
+			}
+		})
 	}
 }

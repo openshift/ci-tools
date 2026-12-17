@@ -512,6 +512,21 @@ func TestInjectTestFrom(t *testing.T) {
 	}
 }
 
+func TestInjectTestSourceCheckout(t *testing.T) {
+	t.Parallel()
+	podspec := NewCiOperatorPodSpecGenerator().Add(InjectTestSourceCheckout()).MustBuild()
+	var found bool
+	for _, arg := range podspec.Containers[0].Args {
+		if arg == "--with-test-from-source-checkout" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("expected --with-test-from-source-checkout in args, got %v", podspec.Containers[0].Args)
+	}
+}
+
 func TestGSMConfig(t *testing.T) {
 	t.Parallel()
 	t.Run("add gsm-config volume and mount", func(t *testing.T) {

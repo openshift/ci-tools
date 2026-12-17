@@ -333,6 +333,53 @@ func (v *Validator) validateTestStepConfiguration(
 	return validationErrors
 }
 
+// splitPipelineImageBuiltin returns the well-known pipeline tag name refers to, and
+// the ref it is qualified by, if any. Tests injected from another configuration
+// reference the source repository's built-in tags qualified by its ref (e.g.
+// bin-org.repo), so dependency validation has to recognize those alongside the
+// unqualified tags.
+func splitPipelineImageBuiltin(name string) (api.PipelineImageStreamTagReference, string, bool) {
+	for _, tag := range []api.PipelineImageStreamTagReference{
+		api.PipelineImageStreamTagReferenceRoot,
+		api.PipelineImageStreamTagReferenceSource,
+		api.PipelineImageStreamTagReferenceBinaries,
+		api.PipelineImageStreamTagReferenceTestBinaries,
+		api.PipelineImageStreamTagReferenceRPMs,
+	} {
+		builtin := string(tag)
+		if name == builtin {
+			return tag, "", true
+		}
+		if ref, ok := strings.CutPrefix(name, builtin+"-"); ok {
+			return tag, ref, true
+		}
+	}
+	return "", "", false
+}
+
+// hasBuildRootForRef reports whether the configuration provides a build root for ref.
+func hasBuildRootForRef(config *api.ReleaseBuildConfiguration, ref string) bool {
+	if ref == "" && config.InputConfiguration.BuildRootImage != nil {
+		return true
+	}
+	_, ok := config.InputConfiguration.BuildRootImages[ref]
+	return ok
+}
+
+// hasCommandsForRef reports whether commands for ref are configured, either in the
+// single-valued field (primary ref) or in one of the per-ref list entries.
+func hasCommandsForRef(primary string, list []api.RefCommands, ref string) bool {
+	if ref == "" && primary != "" {
+		return true
+	}
+	for _, entry := range list {
+		if entry.Ref == ref {
+			return true
+		}
+	}
+	return false
+}
+
 // validateTestStepDependencies ensures that users have referenced valid dependencies
 func validateTestStepDependencies(config *api.ReleaseBuildConfiguration) []error {
 	hasOverride := func(test *api.TestStepConfiguration, dep string) bool {
@@ -387,30 +434,32 @@ func validateTestStepDependencies(config *api.ReleaseBuildConfiguration) []error
 
 				test := &config.Tests[testIdx]
 				if stream == api.PipelineImageStream {
-					switch name {
-					case string(api.PipelineImageStreamTagReferenceRoot):
-						if config.InputConfiguration.BuildRootImage == nil && !hasOverride(test, dependency.Env) {
-							errs = append(errs, validationError("this dependency requires a build root, which is not configured"))
+					if builtin, ref, ok := splitPipelineImageBuiltin(name); ok {
+						switch builtin {
+						case api.PipelineImageStreamTagReferenceRoot:
+							if !hasBuildRootForRef(config, ref) && !hasOverride(test, dependency.Env) {
+								errs = append(errs, validationError("this dependency requires a build root, which is not configured"))
+							}
+						case api.PipelineImageStreamTagReferenceSource:
+							// always present
+						case api.PipelineImageStreamTagReferenceBinaries:
+							if !hasCommandsForRef(config.BinaryBuildCommands, config.BinaryBuildCommandsList, ref) && !hasOverride(test, dependency.Env) {
+								errs = append(errs, validationError("this dependency requires built binaries, which are not configured"))
+							}
+						case api.PipelineImageStreamTagReferenceTestBinaries:
+							if !hasCommandsForRef(config.TestBinaryBuildCommands, config.TestBinaryBuildCommandsList, ref) && !hasOverride(test, dependency.Env) {
+								errs = append(errs, validationError("this dependency requires built test binaries, which are not configured"))
+							}
+						case api.PipelineImageStreamTagReferenceRPMs:
+							if !hasCommandsForRef(config.RpmBuildCommands, config.RpmBuildCommandsList, ref) && !hasOverride(test, dependency.Env) {
+								errs = append(errs, validationError("this dependency requires built RPMs, which are not configured"))
+							}
 						}
-					case string(api.PipelineImageStreamTagReferenceSource):
-						// always present
-					case string(api.PipelineImageStreamTagReferenceBinaries):
-						if config.BinaryBuildCommands == "" && !hasOverride(test, dependency.Env) {
-							errs = append(errs, validationError("this dependency requires built binaries, which are not configured"))
-						}
-					case string(api.PipelineImageStreamTagReferenceTestBinaries):
-						if config.TestBinaryBuildCommands == "" && !hasOverride(test, dependency.Env) {
-							errs = append(errs, validationError("this dependency requires built test binaries, which are not configured"))
-						}
-					case string(api.PipelineImageStreamTagReferenceRPMs):
-						if config.RpmBuildCommands == "" && !hasOverride(test, dependency.Env) {
-							errs = append(errs, validationError("this dependency requires built RPMs, which are not configured"))
-						}
-					case string(api.PipelineImageStreamTagReferenceIndexImage):
+					} else if name == string(api.PipelineImageStreamTagReferenceIndexImage) {
 						if config.Operator == nil && !hasOverride(test, dependency.Env) {
 							errs = append(errs, validationError("this dependency requires an operator bundle configuration, which is not configured"))
 						}
-					default:
+					} else {
 						// this could be a named index image
 						if api.IsIndexImage(name) {
 							if config.Operator != nil || len(test.MultiStageTestConfigurationLiteral.DependencyOverrides) > 0 {

@@ -384,34 +384,44 @@ func stepsForStepImages(
 	test *api.MultiStageTestConfigurationLiteral,
 	imageConfigs *[]*api.InputImageTagStepConfiguration,
 ) (ret []api.Step) {
-	for _, subStep := range append(append(test.Pre, test.Test...), test.Post...) {
-		if link, ok := subStep.FromImageTag(); ok {
-			source := api.ImageStreamSource{SourceType: api.ImageStreamSourceTest, Name: subStep.As}
+	importImage := func(name string, fromImage *api.ImageStreamTagReference) {
+		link := api.PipelineImageStreamTagReference(fmt.Sprintf("%s-%s-%s", fromImage.Namespace, fromImage.Name, fromImage.Tag))
+		source := api.ImageStreamSource{SourceType: api.ImageStreamSourceTest, Name: name}
 
-			config := api.InputImageTagStepConfiguration{
-				InputImage: api.InputImage{
-					BaseImage: *subStep.FromImage,
-					To:        link,
-				},
-				Sources: []api.ImageStreamSource{source},
-			}
-			// Determine if there are any other steps with the same BaseImage/To.
-			if _, ok := inputImages[config.InputImage]; ok {
-				for _, existingImageConfig := range *imageConfigs {
-					// If the existing step is an image tag step and it has the same image, then add the current step as a
-					// source of that same image
-					if existingImageConfig.Matches(config.InputImage) {
-						existingImageConfig.AddSources(source)
-					}
+		config := api.InputImageTagStepConfiguration{
+			InputImage: api.InputImage{
+				BaseImage: *fromImage,
+				To:        link,
+			},
+			Sources: []api.ImageStreamSource{source},
+		}
+		// Determine if there are any other steps with the same BaseImage/To.
+		if _, ok := inputImages[config.InputImage]; ok {
+			for _, existingImageConfig := range *imageConfigs {
+				// If the existing step is an image tag step and it has the same image, then add the current step as a
+				// source of that same image
+				if existingImageConfig.Matches(config.InputImage) {
+					existingImageConfig.AddSources(source)
 				}
-			} else {
-				// This image doesn't already exist, so add it.
-				inputImages[config.InputImage] = struct{}{}
-
-				step := steps.InputImageTagStep(&config, client, jobSpec)
-				ret = append(ret, step)
-				*imageConfigs = append(*imageConfigs, &config)
 			}
+			return
+		}
+		// This image doesn't already exist, so add it.
+		inputImages[config.InputImage] = struct{}{}
+		ret = append(ret, steps.InputImageTagStep(&config, client, jobSpec))
+		*imageConfigs = append(*imageConfigs, &config)
+	}
+
+	for _, subStep := range append(append(test.Pre, test.Test...), test.Post...) {
+		if subStep.FromImage != nil {
+			importImage(subStep.As, subStep.FromImage)
+		}
+	}
+	// Observers are not part of pre/test/post, so their from_image imports have to
+	// be created here as well.
+	for _, observer := range test.Observers {
+		if observer.FromImage != nil {
+			importImage(observer.Name, observer.FromImage)
 		}
 	}
 	return
@@ -636,12 +646,17 @@ func FromConfigStatic(config *api.ReleaseBuildConfiguration) api.GraphConfigurat
 
 	for i := range config.Images.Items {
 		image := &config.Images.Items[i]
+		buildSteps = append(buildSteps, api.StepConfiguration{ProjectDirectoryImageBuildStepConfiguration: image})
+		if image.PipelineOnly {
+			// Carried-over images only satisfy a test; they must not be tagged into the
+			// stable stream, where they would collide with output built elsewhere.
+			continue
+		}
 		stableImageTag := string(image.To)
 		if image.Ref != "" {
 			stableImageTag = strings.TrimSuffix(stableImageTag, fmt.Sprintf("-%s", image.Ref))
 		}
 		buildSteps = append(buildSteps,
-			api.StepConfiguration{ProjectDirectoryImageBuildStepConfiguration: image},
 			api.StepConfiguration{OutputImageTagStepConfiguration: &api.OutputImageTagStepConfiguration{
 				From: image.To,
 				To: api.ImageStreamTagReference{

@@ -159,6 +159,32 @@ func TestIsValidGraph_Names(t *testing.T) {
 			Tests: tests("root"),
 		},
 		expected: errs("root"),
+	}, {
+		name: "duplicate ref-qualified build root",
+		config: api.ReleaseBuildConfiguration{
+			InputConfiguration: api.InputConfiguration{
+				BaseImages: map[string]api.ImageStreamTagReference{"from": {}},
+				BuildRootImages: map[string]api.BuildRootImageConfiguration{
+					"org.source": {ProjectImageBuild: &api.ProjectDirectoryImageBuildInputs{}},
+				},
+			},
+			Tests: tests("root-org.source"),
+		},
+		expected: errs("root-org.source"),
+	}, {
+		name: "ref-qualified build root does not collide with the primary one",
+		config: api.ReleaseBuildConfiguration{
+			InputConfiguration: api.InputConfiguration{
+				BaseImages: map[string]api.ImageStreamTagReference{"from": {}},
+				BuildRootImage: &api.BuildRootImageConfiguration{
+					ProjectImageBuild: &api.ProjectDirectoryImageBuildInputs{},
+				},
+				BuildRootImages: map[string]api.BuildRootImageConfiguration{
+					"org.source": {ProjectImageBuild: &api.ProjectDirectoryImageBuildInputs{}},
+				},
+			},
+			Tests: tests("something"),
+		},
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
 			graphConf := defaults.FromConfigStatic(&tc.config)

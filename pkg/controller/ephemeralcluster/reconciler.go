@@ -392,6 +392,9 @@ func (r *reconciler) generateCIOperatorConfig(log *logrus.Entry, ec *ephemeralcl
 			return nil, errors.New("releases stanza not set")
 		}
 	} else {
+		if ec.Spec.CIOperator.Test.ClusterClaim.VerifyOpenShiftReadiness {
+			return nil, errors.New("verify_openshift_readiness is not supported for EphemeralCluster claims")
+		}
 		cliImgName = r.injectCLIIntoBaseImages(baseImages)
 	}
 

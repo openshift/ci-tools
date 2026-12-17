@@ -633,6 +633,9 @@ func (v *Validator) validateTestConfigurationType(
 	clusterCount := 0
 	if claim := test.ClusterClaim; claim != nil {
 		clusterCount++
+		if claim.VerifyOpenShiftReadiness && claim.Timeout != nil && claim.Timeout.Duration <= 0 {
+			validationErrors = append(validationErrors, fmt.Errorf("%s.cluster_claim.timeout must be positive when verify_openshift_readiness is enabled", fieldRoot))
+		}
 		for key := range claim.Labels {
 			if key == "product" || key == "version" || key == "architecture" || key == "cloud" || key == "owner" {
 				validationErrors = append(validationErrors, fmt.Errorf("%s.cluster_claim.labels contains an invalid key in claim's label: %s", fieldRoot, key))

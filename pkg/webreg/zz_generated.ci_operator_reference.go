@@ -651,6 +651,12 @@ const ciOperatorReferenceYaml = "# The list of base images describe\n" +
 	"            # Timeout is how long ci-operator will wait for the cluster to be ready.\n" +
 	"            # Defaults to 1h.\n" +
 	"            timeout: 0s\n" +
+	"            # VerifyOpenShiftReadiness checks the live OpenShift APIs and kubeadmin login before\n" +
+	"            # handing the credentials to the job. It allows up to two minutes of checks after\n" +
+	"            # Hive reports each cluster running. The first attempt gets up to half of the\n" +
+	"            # configured timeout, and one replacement can use the remaining time.\n" +
+	"            # Defaults to false. Not supported for EphemeralCluster provisioning tests.\n" +
+	"            verify_openshift_readiness: true\n" +
 	"            # Version is the version of the product\n" +
 	"            version: ' '\n" +
 	"        # Commands are the shell commands to run in\n" +
@@ -1646,6 +1652,12 @@ const ciOperatorReferenceYaml = "# The list of base images describe\n" +
 	"        # Timeout is how long ci-operator will wait for the cluster to be ready.\n" +
 	"        # Defaults to 1h.\n" +
 	"        timeout: 0s\n" +
+	"        # VerifyOpenShiftReadiness checks the live OpenShift APIs and kubeadmin login before\n" +
+	"        # handing the credentials to the job. It allows up to two minutes of checks after\n" +
+	"        # Hive reports each cluster running. The first attempt gets up to half of the\n" +
+	"        # configured timeout, and one replacement can use the remaining time.\n" +
+	"        # Defaults to false. Not supported for EphemeralCluster provisioning tests.\n" +
+	"        verify_openshift_readiness: true\n" +
 	"        # Version is the version of the product\n" +
 	"        version: ' '\n" +
 	"      # Commands are the shell commands to run in\n" +

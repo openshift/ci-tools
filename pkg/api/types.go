@@ -995,6 +995,12 @@ type ClusterClaim struct {
 	// Timeout is how long ci-operator will wait for the cluster to be ready.
 	// Defaults to 1h.
 	Timeout *prowv1.Duration `json:"timeout,omitempty"`
+	// VerifyOpenShiftReadiness checks the live OpenShift APIs and kubeadmin login before
+	// handing the credentials to the job. It allows up to two minutes of checks after
+	// Hive reports each cluster running. The first attempt gets up to half of the
+	// configured timeout, and one replacement can use the remaining time.
+	// Defaults to false. Not supported for EphemeralCluster provisioning tests.
+	VerifyOpenShiftReadiness bool `json:"verify_openshift_readiness,omitempty"`
 }
 
 type ClaimRelease struct {

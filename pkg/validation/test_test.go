@@ -2241,6 +2241,29 @@ func TestValidateTestConfigurationType(t *testing.T) {
 			expected: []error{fmt.Errorf("test installs more than one cluster, probably it defined both cluster_claim and cluster_profile")},
 		},
 		{
+			name: "claim verification requires a positive timeout",
+			test: api.TestStepConfiguration{
+				ClusterClaim: &api.ClusterClaim{
+					Product: api.ReleaseProductOCP, Version: "4.6.0", Architecture: api.ReleaseArchitectureAMD64,
+					Cloud: api.CloudAWS, Owner: "dpp", VerifyOpenShiftReadiness: true, Timeout: &prowv1.Duration{},
+				},
+				MultiStageTestConfiguration: &api.MultiStageTestConfiguration{},
+			},
+			expected: []error{errors.New("test.cluster_claim.timeout must be positive when verify_openshift_readiness is enabled")},
+		},
+		{
+			name: "ordinary test named cluster-provisioning may enable claim verification",
+			test: api.TestStepConfiguration{
+				As: "cluster-provisioning",
+				ClusterClaim: &api.ClusterClaim{
+					Product: api.ReleaseProductOCP, Version: "4.6.0", Architecture: api.ReleaseArchitectureAMD64,
+					Cloud: api.CloudAWS, Owner: "dpp", VerifyOpenShiftReadiness: true,
+					Timeout: &prowv1.Duration{Duration: time.Hour},
+				},
+				MultiStageTestConfiguration: &api.MultiStageTestConfiguration{},
+			},
+		},
+		{
 			name: "claim missing fields",
 			test: api.TestStepConfiguration{
 				ClusterClaim: &api.ClusterClaim{

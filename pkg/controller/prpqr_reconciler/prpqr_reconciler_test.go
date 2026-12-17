@@ -24,6 +24,7 @@ import (
 	"github.com/openshift/ci-tools/pkg/api"
 	v1 "github.com/openshift/ci-tools/pkg/api/pullrequestpayloadqualification/v1"
 	"github.com/openshift/ci-tools/pkg/testhelper"
+	prowtest "github.com/openshift/ci-tools/pkg/testhelper/prow"
 )
 
 func TestReconcile(t *testing.T) {
@@ -33,7 +34,6 @@ func TestReconcile(t *testing.T) {
 		name          string
 		prowJobs      []ctrlruntimeclient.Object
 		prpqr         []ctrlruntimeclient.Object
-		prowConfig    prowconfig.Config
 		omitStatusURL bool
 	}{
 		{
@@ -479,7 +479,7 @@ func TestReconcile(t *testing.T) {
 				logger:                      logrus.WithField("test-name", tc.name),
 				client:                      client,
 				configResolverClient:        &fakeResolverClient{},
-				prowConfigGetter:            &fakeProwConfigGetter{cfg: &tc.prowConfig},
+				prowConfigGetter:            &fakeProwConfigGetter{cfg: prowtest.ConfigWithRegistryPullPreset()},
 				dispatcherClient:            &fakeDispatcherClient{},
 				jobTriggerWaitDuration:      time.Duration(1) * time.Second,
 				defaultAggregatorJobTimeout: time.Duration(6) * time.Hour,
@@ -599,18 +599,13 @@ type fakeProwConfigGetter struct {
 	cfg *prowconfig.Config
 }
 
+// Defaulter returns the Prow config that defaults the generated periodic.
 func (f *fakeProwConfigGetter) Defaulter() periodicDefaulter {
-	return &fakePeriodicDefaulter{}
+	return f.cfg
 }
 
 func (f *fakeProwConfigGetter) Config() *prowconfig.Config {
 	return f.cfg
-}
-
-type fakePeriodicDefaulter struct{}
-
-func (f *fakePeriodicDefaulter) DefaultPeriodic(_ *prowconfig.Periodic) error {
-	return nil
 }
 
 type fakeDispatcherClient struct{}

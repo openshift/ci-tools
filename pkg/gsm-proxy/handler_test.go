@@ -557,6 +557,81 @@ func (f *fakeCreator) Create(_ context.Context, collection string, request Creat
 	return f.err
 }
 
+type fakeMetadataUpdater struct {
+	collection string
+	path       string
+	request    UpdateSecretMetadataRequest
+	err        error
+}
+
+func (f *fakeMetadataUpdater) UpdateMetadata(_ context.Context, collection, path string, request UpdateSecretMetadataRequest) error {
+	f.collection, f.path, f.request = collection, path, request
+	return f.err
+}
+
+func TestUpdateSecretMetadataHandlerServeHTTP(t *testing.T) {
+	const body = `{"jira_project":"other-project","request_information":"","rotation_instructions":"private annotation"}`
+	for _, tc := range []struct {
+		name, body, wantMessage string
+		err, authErr            error
+		wantStatus              int
+		wantCall                bool
+	}{
+		{name: "success", body: body, wantStatus: http.StatusNoContent, wantCall: true},
+		{name: "forbidden", body: body, authErr: ErrForbidden, wantStatus: http.StatusForbidden, wantMessage: MessageForbidden},
+		{name: "bad path", body: body, err: ErrInvalidSecretPath, wantStatus: http.StatusBadRequest, wantMessage: MessageBadSecretPath, wantCall: true},
+		{name: "missing secret", body: body, err: status.Error(codes.NotFound, "private backend detail"), wantStatus: http.StatusNotFound, wantMessage: MessageSecretNotFound, wantCall: true},
+		{name: "conflicting edit", body: body, err: status.Error(codes.FailedPrecondition, "private backend detail"), wantStatus: http.StatusConflict, wantMessage: MessageMetadataConflict, wantCall: true},
+		{name: "invalid metadata", body: `{}`, err: ErrInvalidSecretMetadata, wantStatus: http.StatusBadRequest, wantMessage: MessageBadMetadata, wantCall: true},
+		{name: "reject non-string Jira project", body: `{"jira_project":42}`, wantStatus: http.StatusBadRequest, wantMessage: MessageBadMetadataBody},
+		{name: "cannot update value", body: `{"payload":"AP8K"}`, wantStatus: http.StatusBadRequest, wantMessage: MessageBadMetadataBody},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, hook := logrustest.NewNullLogger()
+			log := logrus.NewEntry(logger)
+			updater := &fakeMetadataUpdater{err: tc.err}
+			mux := NewServeMux(&fakeVerifier{id: Identity{Username: "test-user"}}, &fakeAuthorizer{err: tc.authErr}, log,
+				Route{Pattern: UpdateSecretMetadataPattern, Action: UpdateSecretMetadataAction, Handler: &UpdateSecretMetadataHandler{UpdateMetadata: updater.UpdateMetadata, Log: log}},
+			)
+			request := httptest.NewRequest(http.MethodPatch, "/api/v1/collections/team/secrets/aws/prod/key", strings.NewReader(tc.body))
+			request.Header.Set("Authorization", "Bearer good")
+			recorder := httptest.NewRecorder()
+			mux.ServeHTTP(recorder, request)
+			if recorder.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", recorder.Code, tc.wantStatus)
+			}
+			if tc.wantCall {
+				if updater.collection != "team" || updater.path != "aws/prod/key" {
+					t.Errorf("unexpected update target: %s/%s", updater.collection, updater.path)
+				}
+				if tc.body == body && (updater.request.JiraProject == nil || *updater.request.JiraProject != "other-project" || updater.request.RequestInformation == nil || *updater.request.RequestInformation != "" || updater.request.RotationInstructions == nil || *updater.request.RotationInstructions != "private annotation") {
+					t.Error("patch did not preserve the submitted fields")
+				}
+			} else if updater.collection != "" {
+				t.Error("unexpected metadata update")
+			}
+			if tc.wantMessage == "" {
+				if recorder.Body.Len() != 0 {
+					t.Error("expected an empty response body")
+				}
+			} else {
+				var response ErrorResponse
+				if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil || response.Error != tc.wantMessage {
+					t.Errorf("expected fixed error %q, got %s (%v)", tc.wantMessage, recorder.Body, err)
+				}
+			}
+			if audit := hook.LastEntry(); audit == nil || audit.Data["action"] != UpdateSecretMetadataAction || audit.Data["secret"] != "aws/prod/key" {
+				t.Errorf("unexpected metadata audit entry: %v", audit)
+			}
+			for _, entry := range hook.AllEntries() {
+				if strings.Contains(fmt.Sprint(entry.Message, entry.Data), "private") {
+					t.Error("metadata or backend details leaked in logs")
+				}
+			}
+		})
+	}
+}
+
 func TestUpdateSecretHandlerServeHTTP(t *testing.T) {
 	const body = `{"payload":"AP8K"}`
 	for _, tc := range []struct {

@@ -19,18 +19,20 @@ const AdminHeader = "GSM-Admin"
 const maxSecretBodyBytes = 256 << 10
 
 const (
-	ListSecretsPattern    = "GET /api/v1/collections/{collection}/secrets"
-	ListSecretsAction     = "list-secrets"
-	DescribeSecretPattern = "GET /api/v1/collections/{collection}/secrets/{path...}"
-	DescribeSecretAction  = "describe-secret"
-	CreateSecretPattern   = "POST /api/v1/collections/{collection}/secrets"
-	CreateSecretAction    = "create-secret"
-	UpdateSecretPattern   = "PUT /api/v1/collections/{collection}/secrets/{path...}"
-	UpdateSecretAction    = "update-secret"
-	DeleteSecretPattern   = "DELETE /api/v1/collections/{collection}/secrets/{path...}"
-	DeleteSecretAction    = "delete-secret"
-	GetUpdaterSAPattern   = "GET /api/v1/collections/{collection}/updater-service-account"
-	GetUpdaterSAAction    = "get-updater-service-account"
+	ListSecretsPattern          = "GET /api/v1/collections/{collection}/secrets"
+	ListSecretsAction           = "list-secrets"
+	DescribeSecretPattern       = "GET /api/v1/collections/{collection}/secrets/{path...}"
+	DescribeSecretAction        = "describe-secret"
+	CreateSecretPattern         = "POST /api/v1/collections/{collection}/secrets"
+	CreateSecretAction          = "create-secret"
+	UpdateSecretPattern         = "PUT /api/v1/collections/{collection}/secrets/{path...}"
+	UpdateSecretAction          = "update-secret"
+	UpdateSecretMetadataPattern = "PATCH /api/v1/collections/{collection}/secrets/{path...}"
+	UpdateSecretMetadataAction  = "update-secret-metadata"
+	DeleteSecretPattern         = "DELETE /api/v1/collections/{collection}/secrets/{path...}"
+	DeleteSecretAction          = "delete-secret"
+	GetUpdaterSAPattern         = "GET /api/v1/collections/{collection}/updater-service-account"
+	GetUpdaterSAAction          = "get-updater-service-account"
 )
 
 // Route is a collection endpoint: a ServeMux pattern containing a {collection} path
@@ -61,22 +63,24 @@ type ErrorResponse struct {
 }
 
 const (
-	MessageUnauthenticated = "a valid identity token is required"
-	MessageForbidden       = "you are not a member of a rover group that owns this secret collection"
-	MessageAdminForbidden  = "you are not authorized to use admin mode"
-	MessageBadAdmin        = "invalid admin request"
-	MessageBadCollection   = "the secret collection name is malformed"
-	MessageInternal        = "the request could not be completed"
-	MessageBadSecretPath   = "the secret path must be a valid group/field path"
-	MessageSecretNotFound  = "the secret does not exist"
-	MessageSecretExists    = "the secret already exists"
-	MessageBadCreateBody   = "invalid create secret request"
-	MessageBadUpdateBody   = "invalid update secret request"
-	MessageVersionPrune    = "the secret was updated, but previous versions could not be cleaned up"
-	MessageBodyTooLarge    = "the request body must not exceed 256 KiB"
-	MessageBadPayload      = "the secret payload must be between 1 byte and 64 KiB"
-	MessageBadMetadata     = "the secret metadata is invalid"
-	MessageInitialVersion  = "the secret was created, but writing its initial value could not be confirmed"
+	MessageUnauthenticated  = "a valid identity token is required"
+	MessageForbidden        = "you are not a member of a rover group that owns this secret collection"
+	MessageAdminForbidden   = "you are not authorized to use admin mode"
+	MessageBadAdmin         = "invalid admin request"
+	MessageBadCollection    = "the secret collection name is malformed"
+	MessageInternal         = "the request could not be completed"
+	MessageBadSecretPath    = "the secret path must be a valid group/field path"
+	MessageSecretNotFound   = "the secret does not exist"
+	MessageSecretExists     = "the secret already exists"
+	MessageBadCreateBody    = "invalid create secret request"
+	MessageBadUpdateBody    = "invalid update secret request"
+	MessageBadMetadataBody  = "invalid update secret metadata request"
+	MessageMetadataConflict = "the secret changed while updating metadata; retry the request"
+	MessageVersionPrune     = "the secret was updated, but previous versions could not be cleaned up"
+	MessageBodyTooLarge     = "the request body must not exceed 256 KiB"
+	MessageBadPayload       = "the secret payload must be between 1 byte and 64 KiB"
+	MessageBadMetadata      = "the secret metadata is invalid"
+	MessageInitialVersion   = "the secret was created, but writing its initial value could not be confirmed"
 )
 
 // ListSecretsHandler serves the secret names of one collection.
@@ -103,6 +107,12 @@ type CreateSecretHandler struct {
 type UpdateSecretHandler struct {
 	Update func(context.Context, string, string, UpdateSecretRequest) (cleanupErr, err error)
 	Log    *logrus.Entry
+}
+
+// UpdateSecretMetadataHandler updates the metadata of an existing secret.
+type UpdateSecretMetadataHandler struct {
+	UpdateMetadata func(context.Context, string, string, UpdateSecretMetadataRequest) error
+	Log            *logrus.Entry
 }
 
 // DeleteSecretHandler deletes one secret. It must be registered as a Route through NewServeMux.
@@ -166,8 +176,6 @@ func (h *CreateSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusCreated)
-	case errors.Is(err, ErrInvalidSecretMetadata):
-		writeError(w, http.StatusBadRequest, MessageBadMetadata)
 	case errors.Is(err, errInitialVersionWrite):
 		h.Log.WithField("grpc_code", status.Code(err).String()).Error("failed to confirm initial secret version")
 		writeError(w, http.StatusInternalServerError, MessageInitialVersion)
@@ -202,6 +210,23 @@ func (h *UpdateSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, response)
 }
 
+// ServeHTTP applies the supplied metadata changes to the secret identified by the request's collection and path.
+func (h *UpdateSecretMetadataHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var request UpdateSecretMetadataRequest
+	if !decodeSecretRequest(w, r, &request, MessageBadMetadataBody) {
+		return
+	}
+	err := h.UpdateMetadata(r.Context(), r.PathValue("collection"), r.PathValue("path"), request)
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case status.Code(err) == codes.FailedPrecondition || status.Code(err) == codes.Aborted:
+		writeError(w, http.StatusConflict, MessageMetadataConflict)
+	default:
+		writeSecretError(w, err, h.Log)
+	}
+}
+
 // ServeHTTP deletes the secret identified by the request's collection and path.
 func (h *DeleteSecretHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := h.Delete(r.Context(), r.PathValue("collection"), r.PathValue("path")); err != nil {
@@ -231,6 +256,10 @@ func writeSecretError(w http.ResponseWriter, err error, log *logrus.Entry) {
 	}
 	if errors.Is(err, ErrInvalidSecretPayload) {
 		writeError(w, http.StatusBadRequest, MessageBadPayload)
+		return
+	}
+	if errors.Is(err, ErrInvalidSecretMetadata) {
+		writeError(w, http.StatusBadRequest, MessageBadMetadata)
 		return
 	}
 	if status.Code(err) == codes.NotFound {

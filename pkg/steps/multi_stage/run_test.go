@@ -1,9 +1,14 @@
 package multi_stage
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -12,6 +17,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/sirupsen/logrus"
 
 	corev1 "k8s.io/api/core/v1"
 	v1 "k8s.io/api/core/v1"
@@ -27,6 +33,7 @@ import (
 	prowdapi "sigs.k8s.io/prow/pkg/pod-utils/downwardapi"
 
 	"github.com/openshift/ci-tools/pkg/api"
+	"github.com/openshift/ci-tools/pkg/secrets"
 	"github.com/openshift/ci-tools/pkg/steps"
 	"github.com/openshift/ci-tools/pkg/steps/loggingclient"
 	testhelper_kube "github.com/openshift/ci-tools/pkg/testhelper/kubernetes"
@@ -497,7 +504,7 @@ Link to job on registry info site: https://steps.ci.openshift.org/job?org=&repo=
 				PendingTimeout:  30 * time.Minute,
 				FakePodExecutor: crclient,
 			}
-			step := MultiStageTestStep(*tc.testConfig, &api.ReleaseBuildConfiguration{}, fakeStepParams{}, client, &jobSpec, nil, "node-name", "", func(cf context.CancelFunc) {}, false, nil, false, tc.leaseProxyClientConfigMapBackoff)
+			step := MultiStageTestStep(*tc.testConfig, &api.ReleaseBuildConfiguration{}, fakeStepParams{}, client, &jobSpec, nil, "node-name", "", func(cf context.CancelFunc) {}, false, nil, false, tc.leaseProxyClientConfigMapBackoff, nil)
 
 			gotErr := step.Run(context.Background())
 
@@ -684,7 +691,7 @@ func TestJUnit(t *testing.T) {
 					Test: []api.LiteralTestStep{{As: "test0"}, {As: "test1"}},
 					Post: []api.LiteralTestStep{{As: "post0"}, {As: "post1"}},
 				},
-			}, &api.ReleaseBuildConfiguration{}, fakeStepParams{}, client, &jobSpec, nil, "node-name", "", nil, false, nil, false, wait.Backoff{Steps: 1})
+			}, &api.ReleaseBuildConfiguration{}, fakeStepParams{}, client, &jobSpec, nil, "node-name", "", nil, false, nil, false, wait.Backoff{Steps: 1}, nil)
 			if err := step.Run(context.Background()); tc.failures == nil && err != nil {
 				t.Error(err)
 				return
@@ -743,7 +750,56 @@ func fakePodNameIndexer(object ctrlruntimeclient.Object) []string {
 	return []string{p.Name}
 }
 
+// diagnosticsWarnings returns only the log lines this change emits, so an
+// assertion about them is not confused by unrelated ci-operator logging.
+func diagnosticsWarnings(log string) string {
+	var lines []string
+	for _, line := range strings.Split(log, "\n") {
+		if strings.Contains(line, "Could not record pod startup diagnostics.") {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// startupArtifactAtDelete records whether the startup diagnostics artifact for
+// a pod already existed at the moment that pod was deleted.
+type startupArtifactAtDelete struct {
+	podName string
+	path    string
+	deleted bool
+	present bool
+}
+
+func (r *startupArtifactAtDelete) intercept(ctx context.Context, client ctrlruntimeclient.WithWatch, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.DeleteOption) error {
+	if pod, ok := obj.(*v1.Pod); ok && pod.Name == r.podName && !r.deleted {
+		r.deleted = true
+		_, err := os.Stat(r.path)
+		r.present = err == nil
+	}
+	return client.Delete(ctx, obj, opts...)
+}
+
 func TestRunPodDeletesPendingPodsOnError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// breakDiagnostics points $ARTIFACTS at a regular file so that writing
+		// the diagnostics artifact fails, proving cleanup is unaffected.
+		breakDiagnostics bool
+	}{
+		{name: "diagnostics are written before the pending pod is deleted"},
+		{name: "a diagnostics failure leaves the timeout and cleanup unchanged", breakDiagnostics: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runPodDeletesPendingPods(t, tc.breakDiagnostics)
+		})
+	}
+}
+
+// runPodDeletesPendingPods drives a step whose first pod never leaves the
+// pending phase and asserts the pod is deleted, optionally with the startup
+// diagnostics write broken.
+func runPodDeletesPendingPods(t *testing.T, breakDiagnostics bool) {
 	sa := &v1.ServiceAccount{
 		ObjectMeta:       metav1.ObjectMeta{Name: "test", Namespace: "ns", Labels: map[string]string{"ci.openshift.io/multi-stage-test": "test"}},
 		ImagePullSecrets: []v1.LocalObjectReference{{Name: "ci-operator-dockercfg-12345"}},
@@ -752,11 +808,33 @@ func TestRunPodDeletesPendingPodsOnError(t *testing.T) {
 
 	// Create a pod that will fail while still in Pending state
 	pendingPodName := "test-pre0"
+	artifactDir := t.TempDir()
+	if breakDiagnostics {
+		// A regular file where a directory must be created makes SaveArtifact fail.
+		artifactDir = filepath.Join(artifactDir, "not-a-directory")
+		if err := os.WriteFile(artifactDir, []byte("x"), 0600); err != nil {
+			t.Fatalf("could not create the blocking file: %v", err)
+		}
+	}
+	t.Setenv("ARTIFACTS", artifactDir)
+	artifactPath := filepath.Join(artifactDir, name, "pre0", startupDiagnosticsFile)
+	recorder := &startupArtifactAtDelete{podName: pendingPodName, path: artifactPath}
+	censor := secrets.NewDynamicCensor()
+
+	// The ci-operator log is published, so capture it and check that a
+	// diagnostics failure contributes only a fixed category to it.
+	logs := &bytes.Buffer{}
+	originalOut := logrus.StandardLogger().Out
+	logrus.SetOutput(io.MultiWriter(originalOut, logs))
+	t.Cleanup(func() { logrus.SetOutput(originalOut) })
+
 	crclient := &testhelper_kube.FakePodExecutor{
 		LoggingClient: loggingclient.New(
 			fakectrlruntimeclient.NewClientBuilder().
 				WithIndex(&v1.Pod{}, "metadata.name", fakePodNameIndexer).
+				WithIndex(&v1.Event{}, "involvedObject.uid", eventInvolvedObjectUIDIndexer).
 				WithObjects(sa, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "ci", Name: api.LeaseProxyConfigMapName}}).
+				WithInterceptorFuncs(interceptor.Funcs{Delete: recorder.intercept}).
 				Build(), nil),
 		Failures: sets.New[string](pendingPodName),
 		Pending:  sets.New[string](pendingPodName), // Keep this pod in Pending state
@@ -794,15 +872,23 @@ func TestRunPodDeletesPendingPodsOnError(t *testing.T) {
 			Post:               []api.LiteralTestStep{{As: "post0"}},
 			AllowSkipOnSuccess: &yes,
 		},
-	}, &api.ReleaseBuildConfiguration{}, fakeStepParams{}, client, &jobSpec, nil, "node-name", "", func(cf context.CancelFunc) {}, false, nil, false, wait.Backoff{Steps: 1})
+	}, &api.ReleaseBuildConfiguration{}, fakeStepParams{}, client, &jobSpec, nil, "node-name", "", func(cf context.CancelFunc) {}, false, nil, false, wait.Backoff{Steps: 1}, &censor)
 
 	// Use a context with timeout to ensure the test doesn't hang
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	// Run the step - it should fail because pre0 times out while Pending
-	if err := step.Run(ctx); err == nil {
-		t.Error("expected step to fail, but it succeeded")
+	err := step.Run(ctx)
+	if err == nil {
+		t.Fatal("expected step to fail, but it succeeded")
+	}
+	// The failure must still be the pending timeout, never the diagnostics.
+	if !strings.Contains(err.Error(), "pod pending for more than") {
+		t.Errorf("expected the original pending timeout error, got: %v", err)
+	}
+	if strings.Contains(err.Error(), "startup diagnostics") {
+		t.Errorf("diagnostics leaked into the step error: %v", err)
 	}
 
 	// Verify the pending pod was deleted
@@ -818,6 +904,60 @@ func TestRunPodDeletesPendingPodsOnError(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("expected pod %s to be deleted, but it was not in the deleted pods list", pendingPodName)
+		}
+	}
+
+	if !recorder.deleted {
+		t.Fatalf("expected pod %s to reach the delete call", pendingPodName)
+	}
+	if breakDiagnostics {
+		if recorder.present {
+			t.Errorf("expected no artifact at %s when the write fails", artifactPath)
+		}
+		// The warning this change emits must name the category and carry
+		// nothing from the upstream filesystem error, which holds an absolute
+		// path. Only that line is in scope: api.SaveArtifact logs its own
+		// error, which is long-standing shared behaviour.
+		logged := diagnosticsWarnings(logs.String())
+		if logged == "" {
+			t.Fatal("expected a startup diagnostics warning to be logged")
+		}
+		if !strings.Contains(logged, diagnosticsFailureWrite) {
+			t.Errorf("expected the warning to name %q:\n%s", diagnosticsFailureWrite, logged)
+		}
+		for _, leak := range []string{"mkdir", "not a directory", artifactDir} {
+			if strings.Contains(logged, leak) {
+				t.Errorf("warning leaked upstream error content %q:\n%s", leak, logged)
+			}
+		}
+		return
+	}
+
+	// The startup diagnostics must survive the pod, so they have to be written
+	// before it is deleted, even though no container ever started.
+	if !recorder.present {
+		t.Errorf("expected %s to exist before pod %s was deleted", artifactPath, pendingPodName)
+	}
+	data, readErr := os.ReadFile(artifactPath)
+	if readErr != nil {
+		t.Fatalf("expected startup diagnostics artifact: %v", readErr)
+	}
+	if len(data) > maxStartupDiagnosticBytes {
+		t.Errorf("artifact exceeds the %d byte bound: %d", maxStartupDiagnosticBytes, len(data))
+	}
+	var diagnostics podStartupDiagnostics
+	if err := json.Unmarshal(data, &diagnostics); err != nil {
+		t.Fatalf("startup diagnostics artifact is not valid JSON: %v", err)
+	}
+	if diagnostics.Step != "pre0" || diagnostics.PodName != pendingPodName || diagnostics.Phase != string(v1.PodPending) {
+		t.Errorf("unexpected diagnostics header: %+v", diagnostics)
+	}
+	if len(diagnostics.Containers) == 0 {
+		t.Error("expected container state to be recorded even though no container started")
+	}
+	for _, container := range diagnostics.Containers {
+		if container.State != "unknown" {
+			t.Errorf("expected container %s to have no kubelet-reported state, got %q", container.Name, container.State)
 		}
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/util/retry"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/prow/pkg/secretutil"
 	"sigs.k8s.io/yaml"
 
 	"github.com/openshift/ci-tools/pkg/api"
@@ -27,6 +28,7 @@ import (
 	"github.com/openshift/ci-tools/pkg/junit"
 	"github.com/openshift/ci-tools/pkg/kubernetes"
 	"github.com/openshift/ci-tools/pkg/results"
+	"github.com/openshift/ci-tools/pkg/secrets"
 	"github.com/openshift/ci-tools/pkg/steps/csi_secrets"
 	"github.com/openshift/ci-tools/pkg/steps/loggingclient"
 	"github.com/openshift/ci-tools/pkg/steps/utils"
@@ -121,6 +123,8 @@ type multiStageTestStep struct {
 	stsHomeRoleARN                   string
 	stsHubRoleARN                    string
 	stsTargetRoleARN                 string
+	// censor redacts known secret values from the artifacts this step writes.
+	censor secretutil.Censorer
 }
 
 func MultiStageTestStep(
@@ -137,9 +141,10 @@ func MultiStageTestStep(
 	gsmConfig *csi_secrets.GSMConfiguration,
 	leaseProxyServerAvailable bool,
 	leaseProxyClientConfigMapBackoff wait.Backoff,
+	censor *secrets.DynamicCensor,
 ) api.Step {
 	return newMultiStageTestStep(testConfig, config, params, client, jobSpec, leases, nodeName, targetAdditionalSuffix,
-		cancelObservers, enableSecretsStoreCSIDriver, gsmConfig, leaseProxyServerAvailable, leaseProxyClientConfigMapBackoff)
+		cancelObservers, enableSecretsStoreCSIDriver, gsmConfig, leaseProxyServerAvailable, leaseProxyClientConfigMapBackoff, censor)
 }
 
 func newMultiStageTestStep(
@@ -156,6 +161,7 @@ func newMultiStageTestStep(
 	gsmConfig *csi_secrets.GSMConfiguration,
 	leaseProxyServerAvailable bool,
 	leaseProxyClientConfigMapBackoff wait.Backoff,
+	censor *secrets.DynamicCensor,
 ) *multiStageTestStep {
 	ms := testConfig.MultiStageTestConfigurationLiteral
 	var flags stepFlag
@@ -165,8 +171,17 @@ func newMultiStageTestStep(
 	if p := ms.AllowBestEffortPostSteps; p != nil && *p {
 		flags |= allowBestEffortPostSteps
 	}
+	// The concrete censor type is taken rather than secretutil.Censorer so that
+	// a missing censor is detectable here: a nil *secrets.DynamicCensor stored
+	// in the interface would compare non-nil and panic on first use. An empty
+	// censorer is harmless when no secrets have been registered.
+	var censorer secretutil.Censorer = secretutil.NewCensorer()
+	if censor != nil {
+		censorer = censor
+	}
 	s := &multiStageTestStep{
 		name:                             testConfig.As,
+		censor:                           censorer,
 		additionalSuffix:                 targetAdditionalSuffix,
 		nodeName:                         nodeName,
 		profile:                          ms.ClusterProfileLiteral,

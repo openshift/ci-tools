@@ -162,6 +162,17 @@ func (s *multiStageTestStep) runPod(ctx context.Context, pod *coreapi.Pod, notif
 	if err != nil && pod.Status.Phase == coreapi.PodPending {
 		client.MetricsAgent().StorePodLifecycleMetrics(pod.Name, pod.Namespace, coreapi.PodFailed)
 		client.MetricsAgent().StoreMachinesSnapshot(pod)
+		// The pod is about to disappear, taking its scheduling and startup
+		// evidence with it, so persist a bounded summary first. This is purely
+		// diagnostic: a failure here must not change the step outcome.
+		if diagErr := s.savePodStartupDiagnostics(base_steps.CleanupCtx, client, pod); diagErr != nil {
+			// Only the fixed category is logged: this warning lands in the
+			// published ci-operator log, and the upstream API and filesystem
+			// errors behind it carry node names, cluster-internal URLs and
+			// absolute paths. This covers the line emitted here; helpers such
+			// as api.SaveArtifact log their own errors under their own rules.
+			logrus.WithField("pod", pod.Name).WithField("reason", startupDiagnosticsCategory(diagErr)).Warn("Could not record pod startup diagnostics.")
+		}
 		logrus.Infof("Deleting pod %s that failed to start", pod.Name)
 		deleteCtx, cancel := context.WithTimeout(base_steps.CleanupCtx, 30*time.Second)
 		defer cancel()

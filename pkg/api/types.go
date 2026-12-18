@@ -58,6 +58,11 @@ type ProwgenOverrides struct {
 	// Expose declares that jobs should not be hidden from view in deck if they
 	// are private. This field has no effect if private is not set.
 	Expose bool `json:"expose,omitempty"`
+	// TenantID sets prowjob_defaults.tenant_id on generated jobs so Deck
+	// instances filtering by --tenant-id can show or hide them. Typical values
+	// are deck-internal or qe-private. When unset, Prow's GlobalDefaultID applies
+	// unless a matching prowjob_default_entries entry exists in the Prow config.
+	TenantID string `json:"tenant_id,omitempty"`
 	// DisableSparseCheckout disables the sparse checkout optimization for the
 	// repository clone done by Prow's clonerefs.
 	DisableSparseCheckout bool `json:"disable_sparse_checkout,omitempty"`

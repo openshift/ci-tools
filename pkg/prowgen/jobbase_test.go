@@ -247,6 +247,18 @@ func TestGenerateJobBase(t *testing.T) {
 			prowgenOverrides: &ciop.ProwgenOverrides{Private: true},
 		},
 		{
+			testName:         "hidden private job with tenant id",
+			name:             "test",
+			info:             &ciop.Metadata{Org: "org", Repo: "repo", Branch: "branch"},
+			prowgenOverrides: &ciop.ProwgenOverrides{Private: true, TenantID: "deck-internal"},
+		},
+		{
+			testName:         "tenant id without private",
+			name:             "test",
+			info:             &ciop.Metadata{Org: "org", Repo: "repo", Branch: "branch"},
+			prowgenOverrides: &ciop.ProwgenOverrides{TenantID: "qe-private"},
+		},
+		{
 			testName:         "expose job for private repos with public results",
 			name:             "test",
 			info:             &ciop.Metadata{Org: "org", Repo: "repo", Branch: "branch"},

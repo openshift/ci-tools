@@ -22,6 +22,9 @@ find all configurations that promote images to OCP of the given versions to disc
 are not open for merges. For all repositories discovered, it ensures that the corresponding Tide merge blocker issue
 exists, by either creating it or updating it if it already exists.
 
+Use `--exclude-repo=org/repo` to skip all GitHub issue operations for that exact repository. Repeat the flag to exclude
+multiple repositories. By default, the tool processes every repository selected by the other options.
+
 ## How is it deployed
 
 The periodic

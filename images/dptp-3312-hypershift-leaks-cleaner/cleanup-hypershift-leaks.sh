@@ -1,6 +1,33 @@
 #!/bin/bash
+DRY_RUN=""
+if [ "${1:-}" = "--dry-run" ]; then
+    DRY_RUN=true
+    echo "Running in dry run mode, no resources will be deleted..."
+elif [ -n "${1:-}" ]; then
+    echo "unknown argument: $1"
+    echo "usage: cleanup-hypershift-leaks.sh [--dry-run]"
+    exit 1
+fi
+
+# run executes the given command, or only prints it when running in dry run
+# mode; use for every command that deletes or modifies resources
+run() {
+    if [ -n "$DRY_RUN" ]; then
+        echo "DRY RUN: $*"
+    else
+        "$@"
+    fi
+}
+
 NOW=$(date +%s)
 echo Cleanning up resources older than $(date -u -d @$NOW +%Y-%m-%dT%H:%M:%SZ)
+
+# regexes matched against the issuer URL of OpenID Connect Providers; a
+# provider matching any of these is never deleted, e.g. the main infra
+# cluster buckets
+PROTECTED_ISSUER_PATTERNS=(
+    '^hypershift-ci-2-oidc\.' # root-ci oidc bucket, matched on the full bucket name
+)
 
 # in this script we are assuming that the credentials are mounted according to their cluster-profile
 # e.g. cluster-profile=aws, AWS_CONFIG_FILE=/cluster-profiles/aws/.awscred
@@ -28,32 +55,32 @@ deleteHostedClusterWithNS () {
     local cluster_name=$1
     local ns="clusters-$cluster_name"
     echo "Deleting hostedcluster: $cluster_name"
-    oc -n clusters patch hostedcluster $cluster_name --type='merge' -p '{"metadata":{"finalizers": []}}'
+    run oc -n clusters patch hostedcluster $cluster_name --type='merge' -p '{"metadata":{"finalizers": []}}'
     povervs=$(oc -n $ns get ibmpowervsimage -o json | jq -r ".items[0].metadata.name")
     if [ "$povervs" != "null" ]; then
         echo "Deleting ibmpowervsimage: $povervs"
-        oc -n $ns patch ibmpowervsimage $povervs --type='merge' -p '{"metadata":{"finalizers": []}}'
+        run oc -n $ns patch ibmpowervsimage $povervs --type='merge' -p '{"metadata":{"finalizers": []}}'
     fi
     cluster=$(oc -n $ns get cluster -o json | jq -r ".items[0].metadata.name")
     if [ "$cluster" != "null" ]; then
         echo "Deleting cluster: $cluster"
-        oc -n $ns patch cluster $cluster --type='merge' -p '{"metadata":{"finalizers": []}}'
+        run oc -n $ns patch cluster $cluster --type='merge' -p '{"metadata":{"finalizers": []}}'
     fi
     hcp=$(oc -n $ns get hostedcontrolplanes -o json | jq -r ".items[0].metadata.name")
     if [ "$hcp" != "null" ]; then
         echo "Deleting hostedcontrolplane: $hcp"
-        oc -n $ns patch hostedcontrolplanes $hcp --type='merge' -p '{"metadata":{"finalizers": []}}'
+        run oc -n $ns patch hostedcontrolplanes $hcp --type='merge' -p '{"metadata":{"finalizers": []}}'
     fi
     oc -n $ns get awsmachine -o json | jq -r ".items[].metadata.name" | while read awsmachine; do
         echo "Deleting awsmachine: $machine"
-        oc -n $ns patch awsmachine $awsmachine --type='merge' -p '{"metadata":{"finalizers": []}}'
+        run oc -n $ns patch awsmachine $awsmachine --type='merge' -p '{"metadata":{"finalizers": []}}'
     done
     oc -n $ns get machine -o json | jq -r ".items[].metadata.name" | while read machine; do
         echo "Deleting machine: $machine"
-        oc -n $ns patch machine $machine --type='merge' -p '{"metadata":{"finalizers": []}}'
+        run oc -n $ns patch machine $machine --type='merge' -p '{"metadata":{"finalizers": []}}'
     done
     echo "Deleting namespace: $ns"
-    oc delete ns $ns
+    run oc delete ns $ns
 }
 
 echo 'Deleting broken HostedClusters...'
@@ -63,7 +90,7 @@ echo "${clusters_json}" | jq -r '.items[] | select(.metadata.annotations.broken 
     cluster_name=$(echo "${cluster}" | jq -r ".name")
     echo "Deleting ${cluster_name}"
     if updateCredentialsEnv $cluster; then
-        timeout 5m hypershift destroy cluster aws --name "$cluster_name" --aws-creds "$AWS_CONFIG_FILE" --destroy-cloud-resources
+        run timeout 5m hypershift destroy cluster aws --name "$cluster_name" --aws-creds "$AWS_CONFIG_FILE" --destroy-cloud-resources
     fi
     deleteHostedClusterWithNS "$cluster_name"
 done
@@ -85,7 +112,7 @@ echo "${clusters_json}" | jq '[.items[].metadata]' | jq -c '.[]' | while read cl
     if (( time_diff_hr > 12 )); then
         echo "Deleting cluster ${cluster_name} created at ${creation_time_str}..."
         if updateCredentialsEnv $cluster; then
-            timeout 5m hypershift destroy cluster aws --name "$cluster_name" --aws-creds "$AWS_CONFIG_FILE" --destroy-cloud-resources
+            run timeout 5m hypershift destroy cluster aws --name "$cluster_name" --aws-creds "$AWS_CONFIG_FILE" --destroy-cloud-resources
         fi
        deleteHostedClusterWithNS "$cluster_name"
     fi
@@ -95,19 +122,105 @@ export AWS_SHARED_CREDENTIALS_FILE="/cluster-profiles/aws-2/.awscred"
 # echo 'Patching clusters stuck at deleting'
 # oc get hc -A -o json --as system:admin | jq -r '.items[] | select(.metadata.finalizers == ["openshift.io/destroy-cluster"]) | "\(.metadata.namespace) \(.metadata.name)"' | awk '{ print "oc patch -n " $1 " hostedclusters/" $2 " -p '\''{\"metadata\":{\"finalizers\":[]}, \"status\":{\"version\":{\"availableUpdates\":[]}}}'\'' --type=merge --as=system:admin"  }' | bash
 
-echo 'Deleting expired OpenID Connect Providers...'
+echo 'Deleting expired and orphaned OpenID Connect Providers...'
+# infraIDs of hosted clusters that still exist; OIDC providers without an
+# expirationDate tag are only deleted if their infraID is not in this list.
+# The inventory is scoped to the clusters namespace, which is the namespace
+# the cleanup service account is allowed to list.
+# Distinguish a successfully fetched empty inventory from a failure of either
+# oc or jq: on failure skip orphan deletion entirely.
+have_live_infra_ids=false
+if hosted_clusters_json=$(oc -n clusters get hostedclusters -o json) && \
+   live_infra_ids=$(echo "$hosted_clusters_json" | jq -r '.items[].spec.infraID // empty') && \
+   live_issuer_urls=$(echo "$hosted_clusters_json" | jq -r '.items[].spec.issuerURL // empty | sub("^https?://"; "")'); then
+    have_live_infra_ids=true
+else
+    echo "error: failed to get hosted clusters, skipping orphaned OpenID Connect Provider cleanup..."
+fi
 # Get all OpenID Connect Providers with ARN
 arns=`aws iam list-open-id-connect-providers --query 'OpenIDConnectProviderList[*].Arn' --output json | jq -r '.[]'`
 for arn in $arns; do
-    expirationDate=$(aws iam get-open-id-connect-provider --open-id-connect-provider-arn $arn --query 'Tags[?Key==`expirationDate`].Value' --output text)
-    # if the value of `expirationDate` is `None` or empty or the command is failed
-    # then skip
-    if [ $? -ne 0 ] || [ -z "$expirationDate" ]; then
-        echo "Skipping $arn with no expirationDate..."
+    provider=$(aws iam get-open-id-connect-provider --open-id-connect-provider-arn $arn --query '{Tags: Tags, CreateDate: CreateDate, Url: Url}' --output json)
+    # if the command failed then skip
+    if [ $? -ne 0 ]; then
+        echo "Skipping $arn, failed to get tags..."
         continue
     fi
-    if [ "$expirationDate" == "None" ]; then
-        echo "Skipping $arn with expirationDate None... $expirationDate"
+    expirationDate=$(echo "$provider" | jq -r '.Tags[]? | select(.Key == "expirationDate") | .Value // empty')
+    # OIDC providers created by hosted clusters are tagged with the infraID of
+    # the cluster that created them
+    infra_id=$(echo "$provider" | jq -r '.Tags[]? | select(.Key == "hypershift.openshift.io/infra-id") | .Value // empty')
+    createDate=$(echo "$provider" | jq -r '.CreateDate // empty')
+    # issuer URL of the provider, without scheme, for matching against live
+    # hosted clusters that reference it via spec.issuerURL
+    provider_url=$(echo "$provider" | jq -r '.Url // empty | sub("^https?://"; "")')
+    # providers whose issuer matches a protected pattern, e.g. main infra
+    # cluster buckets, must never be deleted by this job
+    protected=false
+    for pattern in "${PROTECTED_ISSUER_PATTERNS[@]}"; do
+        if [[ "$provider_url" =~ $pattern ]]; then
+            protected=true
+            break
+        fi
+    done
+    if [ "$protected" = true ]; then
+        echo "Skipping $arn, issuer $provider_url matches a protected pattern..."
+        continue
+    fi
+    if [ -z "$expirationDate" ] || [ "$expirationDate" == "None" ]; then
+        # OpenID Connect Providers left behind by hosted clusters have no (or a
+        # None) expirationDate tag. Check if the hosted cluster that the infraID
+        # tag belongs to still exists and if not, clean the provider up.
+        if [ -z "$infra_id" ]; then
+            echo "Skipping $arn with no expirationDate and not created by a hosted cluster..."
+            continue
+        fi
+        # HyperShift creates the OIDC provider before the HostedCluster, so
+        # give young providers a grace period for their cluster to appear
+        createUnix=$(date -d "$createDate" +%s 2>/dev/null)
+        if [ -z "$createDate" ] || [ -z "$createUnix" ]; then
+            echo "Skipping $arn, failed to determine creation date..."
+            continue
+        fi
+        if [ $(( NOW - createUnix )) -lt 86400 ]; then
+            echo "Skipping $arn, created less than one day ago..."
+            continue
+        fi
+        if [ "$have_live_infra_ids" != true ]; then
+            echo "Skipping $arn, cannot determine if infraID $infra_id is orphaned, failed to get hosted clusters..."
+            continue
+        fi
+        grep_rc=0
+        echo "$live_infra_ids" | grep -Fqx -- "$infra_id" || grep_rc=$?
+        if [ $grep_rc -eq 0 ]; then
+            echo "Skipping $arn, hosted cluster with infraID $infra_id still exists..."
+            continue
+        fi
+        # only a verified absence (grep exit code 1) may lead to deletion;
+        # any other grep failure must not
+        if [ $grep_rc -ne 1 ]; then
+            echo "Skipping $arn, failed to check whether a hosted cluster with infraID $infra_id exists..."
+            continue
+        fi
+        # a provider can be shared between hosted clusters via spec.issuerURL,
+        # so keep it whenever a live hosted cluster references its issuer, even
+        # if the infraID tag belongs to a different (gone) cluster
+        if [ -z "$provider_url" ]; then
+            echo "Skipping $arn, no issuer URL to match against live hosted clusters..."
+            continue
+        fi
+        issuer_rc=0
+        echo "$live_issuer_urls" | grep -Fqx -- "$provider_url" || issuer_rc=$?
+        if [ $issuer_rc -eq 0 ]; then
+            echo "Skipping $arn, issuer is used by a live hosted cluster..."
+            continue
+        fi
+        if [ $issuer_rc -ne 1 ]; then
+            echo "Skipping $arn, failed to check whether the issuer is used by a live hosted cluster..."
+            continue
+        fi
+        echo "Deleting OpenID connect provider $arn for infraID $infra_id, no hosted cluster with that infraID exists..."
+        run aws iam delete-open-id-connect-provider --open-id-connect-provider-arn $arn
         continue
     fi
 
@@ -118,7 +231,7 @@ for arn in $arns; do
     fi
     if [ $expUnix -lt $NOW ]; then
         echo "Deleting OpenID connect provider $arn with expirationDate $expirationDate..."
-        aws iam delete-open-id-connect-provider --open-id-connect-provider-arn $arn
+        run aws iam delete-open-id-connect-provider --open-id-connect-provider-arn $arn
     fi
 done
 
@@ -152,25 +265,25 @@ for name in $names; do
         policies=`aws iam list-attached-role-policies --role-name $name --query 'AttachedPolicies[*].PolicyArn' --output json | jq -r '.[]'`
         for policy in $policies; do
             echo "Detaching policy $policy from $name..."
-            aws iam detach-role-policy --role-name $name --policy-arn $policy
+            run aws iam detach-role-policy --role-name $name --policy-arn $policy
         done
 
         # remove inline policies
         policies=`aws iam list-role-policies --role-name $name --query 'PolicyNames[*]' --output json | jq -r '.[]'`
         for policy in $policies; do
             echo "Deleting inline policy $policy from $name..."
-            aws iam delete-role-policy --role-name $name --policy-name $policy
+            run aws iam delete-role-policy --role-name $name --policy-name $policy
         done
 
         # remove instance-profiles
         profiles=`aws iam list-instance-profiles-for-role --role-name $name --query 'InstanceProfiles[*].InstanceProfileName' --output json | jq -r '.[]'`
         for profile in $profiles; do
             echo "Removing instance profile $profile from $name..."
-            aws iam remove-role-from-instance-profile --role-name $name --instance-profile-name $profile
+            run aws iam remove-role-from-instance-profile --role-name $name --instance-profile-name $profile
         done
 
         echo "Deleting role $name with expirationDate $expirationDate..."
-        aws iam delete-role --role-name $name
+        run aws iam delete-role --role-name $name
     fi
 done
 
@@ -212,11 +325,11 @@ for zone in $zones; do
             record_type=$(echo $record_set | jq -r '.Type')
 
             echo "Deleting resource record set $record_name ($record_type) in zone $zone_name..."
-            aws route53 change-resource-record-sets --hosted-zone-id $zone_id --change-batch "{\"Changes\": [{\"Action\": \"DELETE\", \"ResourceRecordSet\": $record_set}]}"
+            run aws route53 change-resource-record-sets --hosted-zone-id $zone_id --change-batch "{\"Changes\": [{\"Action\": \"DELETE\", \"ResourceRecordSet\": $record_set}]}"
         done
 
         echo "Deleting Route53 zone $zone_name with openshift_creationDate $creationDate..."
-        aws route53 delete-hosted-zone --id $zone_id
+        run aws route53 delete-hosted-zone --id $zone_id
     else
         echo "Skipping $zone_name with openshift_creationDate $creationDate..."
     fi

@@ -51,6 +51,9 @@ type Config struct {
 	params                      *api.DeferredParameters
 	ClusterProfileGetter        func(profileName string) (*api.ClusterProfile, error)
 
+	// RetryFailedCachedBuildsBefore is the invocation start time when cached build retry is enabled.
+	RetryFailedCachedBuildsBefore time.Time
+
 	HTTPServerAddr string
 	HTTPServerMux  *http.ServeMux
 }

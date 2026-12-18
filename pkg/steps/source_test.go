@@ -1,11 +1,15 @@
 package steps
 
 import (
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +17,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	coreapi "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -384,6 +389,275 @@ func init() {
 	}
 }
 
+func TestHandleBuild(t *testing.T) {
+	start := time.Date(2026, time.January, 1, 12, 0, 0, 500_000_000, time.UTC)
+	cached := meta.NewTime(start.Add(-time.Minute))
+	thisSecond := meta.NewTime(start.Truncate(time.Second))
+	fresh := meta.NewTime(start.Add(time.Second))
+	key := client.ObjectKey{Namespace: "target-namespace", Name: "image-amd64"}
+	for _, tc := range []struct {
+		name            string
+		optIn           bool
+		phase           buildapi.BuildPhase
+		completed       *meta.Time
+		freshPhase      buildapi.BuildPhase
+		finishRunning   bool
+		concurrent      bool
+		secondDeleteErr error
+		rvConflictOnce  bool
+		wantFailure     string
+		wantCreates     int32
+		wantDeletes     int32
+		wantCachedLog   bool
+	}{
+		{
+			name: "opt in replaces a failed cached build and archives its log", optIn: true,
+			phase: buildapi.BuildPhaseFailed, completed: &cached, freshPhase: buildapi.BuildPhaseComplete,
+			wantCreates: 1, wantDeletes: 1, wantCachedLog: true,
+		},
+		{
+			name:  "default reuses the failed build",
+			phase: buildapi.BuildPhaseFailed, completed: &cached, wantFailure: "cached failure",
+		},
+		{
+			name: "opt in reuses a successful build", optIn: true,
+			phase: buildapi.BuildPhaseComplete, completed: &cached,
+		},
+		{
+			name: "opt in follows a running build through failure", optIn: true,
+			phase: buildapi.BuildPhaseRunning, finishRunning: true, wantFailure: "cached failure",
+		},
+		{
+			name: "failure after invocation start is reused", optIn: true,
+			phase: buildapi.BuildPhaseFailed, completed: &fresh, wantFailure: "cached failure",
+		},
+		{
+			name: "failure in the starting second is reused", optIn: true,
+			phase: buildapi.BuildPhaseFailed, completed: &thisSecond, wantFailure: "cached failure",
+		},
+		{
+			name: "failure without a completion timestamp is reused", optIn: true,
+			phase: buildapi.BuildPhaseFailed, wantFailure: "cached failure",
+		},
+		{
+			name: "failure of a newly created build is final", optIn: true,
+			freshPhase: buildapi.BuildPhaseFailed, wantCreates: 1, wantFailure: "fresh failure",
+		},
+		{
+			name: "failure of the replacement is final", optIn: true,
+			phase: buildapi.BuildPhaseError, completed: &cached, freshPhase: buildapi.BuildPhaseFailed,
+			wantCreates: 1, wantDeletes: 1, wantFailure: "fresh failure",
+		},
+		{
+			name: "concurrent reruns share a replacement after a delete conflict", optIn: true,
+			phase: buildapi.BuildPhaseFailed, completed: &cached, freshPhase: buildapi.BuildPhaseFailed,
+			concurrent: true, wantCreates: 1, wantDeletes: 2, wantFailure: "fresh failure",
+		},
+		{
+			name: "concurrent reruns share a replacement after delete reports not found", optIn: true,
+			phase: buildapi.BuildPhaseFailed, completed: &cached, freshPhase: buildapi.BuildPhaseComplete,
+			concurrent: true, secondDeleteErr: kerrors.NewNotFound(buildapi.Resource("builds"), key.Name),
+			wantCreates: 1, wantDeletes: 2,
+		},
+		{
+			name: "opt in retries delete after a resource version conflict", optIn: true,
+			phase: buildapi.BuildPhaseFailed, completed: &cached, freshPhase: buildapi.BuildPhaseComplete,
+			rvConflictOnce: true, wantCreates: 1, wantDeletes: 2, wantCachedLog: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			artifacts := t.TempDir()
+			t.Setenv("ARTIFACTS", artifacts)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			desired := buildapi.Build{ObjectMeta: meta.ObjectMeta{Name: key.Name, Namespace: key.Namespace}}
+			builder := fakectrlruntimeclient.NewClientBuilder().WithStatusSubresource(&buildapi.Build{})
+			if tc.phase != "" {
+				existing := desired.DeepCopy()
+				existing.UID = "cached"
+				existing.CreationTimestamp = meta.NewTime(start.Add(-2 * time.Minute))
+				existing.Status = buildapi.BuildStatus{Phase: tc.phase, CompletionTimestamp: tc.completed, Message: "cached failure"}
+				builder.WithObjects(existing)
+			}
+			buildClient := &cachedBuildTestClient{
+				BuildClient:     NewFakeBuildClient(loggingclient.New(builder.Build(), nil), ""),
+				freshPhase:      tc.freshPhase,
+				freshTime:       fresh,
+				finishRunning:   tc.finishRunning,
+				secondDeleteErr: tc.secondDeleteErr,
+				rvConflictOnce:  tc.rvConflictOnce,
+			}
+			if tc.optIn {
+				buildClient.before = start
+			}
+
+			reruns := 1
+			if tc.concurrent {
+				reruns = 2
+				buildClient.bothDeleting = make(chan struct{})
+				buildClient.replacementCreated = make(chan struct{})
+			}
+			podClient := &testhelper_kube.FakePodClient{
+				FakePodExecutor: &testhelper_kube.FakePodExecutor{LoggingClient: buildClient},
+				PendingTimeout:  time.Hour,
+			}
+			results := make(chan error, reruns)
+			for range reruns {
+				go buildClient.run(ctx, podClient, desired, results)
+			}
+			for range reruns {
+				err := <-results
+				if tc.wantFailure == "" {
+					if err != nil {
+						t.Errorf("handleBuild returned %v", err)
+					}
+					continue
+				}
+				if err == nil || !strings.Contains(err.Error(), tc.wantFailure) {
+					t.Errorf("handleBuild returned %v, want error containing %q", err, tc.wantFailure)
+				}
+			}
+			if got := buildClient.creates.Load(); got != tc.wantCreates {
+				t.Errorf("created %d Builds, want %d", got, tc.wantCreates)
+			}
+			if got := buildClient.deletes.Load(); got != tc.wantDeletes {
+				t.Errorf("attempted %d Build deletions, want %d", got, tc.wantDeletes)
+			}
+			var current buildapi.Build
+			if err := buildClient.Get(ctx, key, &current); err != nil {
+				t.Fatal(err)
+			}
+			wantUID := types.UID("cached")
+			if tc.wantCreates > 0 {
+				wantUID = "fresh"
+			}
+			if current.UID != wantUID {
+				t.Errorf("Build has UID %q, want %q", current.UID, wantUID)
+			}
+			if tc.wantCachedLog {
+				checkBuildLog(t, filepath.Join(artifacts, "build-logs", "cached-failures", key.Name+".log.gz"), "cached\n")
+				checkBuildLog(t, filepath.Join(artifacts, "build-logs", key.Name+".log.gz"), "fresh\n")
+			}
+		})
+	}
+}
+
+// cachedBuildTestClient supplies Build controller status and orders competing deletions.
+type cachedBuildTestClient struct {
+	BuildClient
+	before             time.Time
+	freshPhase         buildapi.BuildPhase
+	freshTime          meta.Time
+	finishRunning      bool
+	bothDeleting       chan struct{}
+	replacementCreated chan struct{}
+	secondDeleteErr    error
+	rvConflictOnce     bool
+	creates, deletes   atomic.Int32
+}
+
+func (c *cachedBuildTestClient) RetryFailedCachedBuildsBefore() time.Time { return c.before }
+
+func (c *cachedBuildTestClient) run(ctx context.Context, pods *testhelper_kube.FakePodClient, build buildapi.Build, result chan<- error) {
+	result <- handleBuild(ctx, c, pods, build)
+}
+
+func (c *cachedBuildTestClient) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
+	build := obj.(*buildapi.Build)
+	build.UID = "fresh"
+	build.CreationTimestamp = c.freshTime
+	build.Status = buildapi.BuildStatus{Phase: c.freshPhase, CompletionTimestamp: &c.freshTime, Message: "fresh failure"}
+	err := c.BuildClient.Create(ctx, build, opts...)
+	if err == nil {
+		if c.creates.Add(1) == 1 && c.replacementCreated != nil {
+			close(c.replacementCreated)
+		}
+	}
+	if c.finishRunning && kerrors.IsAlreadyExists(err) {
+		existing := &buildapi.Build{}
+		if err := c.Get(ctx, client.ObjectKeyFromObject(build), existing); err != nil {
+			return err
+		}
+		existing.Status.Phase = buildapi.BuildPhaseFailed
+		existing.Status.CompletionTimestamp = &c.freshTime
+		if err := c.Status().Update(ctx, existing); err != nil {
+			return err
+		}
+	}
+	return err
+}
+
+func (c *cachedBuildTestClient) Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error {
+	count := c.deletes.Add(1)
+	if c.bothDeleting != nil {
+		gate := c.bothDeleting
+		if count == 2 {
+			close(c.bothDeleting)
+			gate = c.replacementCreated
+		}
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	preconditions := (&client.DeleteOptions{}).ApplyOptions(opts).Preconditions
+	if preconditions == nil || preconditions.UID == nil || *preconditions.UID != obj.GetUID() ||
+		preconditions.ResourceVersion == nil || *preconditions.ResourceVersion != obj.GetResourceVersion() {
+		return fmt.Errorf("missing delete preconditions for %s", client.ObjectKeyFromObject(obj))
+	}
+	if c.rvConflictOnce && count == 1 {
+		existing := &buildapi.Build{}
+		if err := c.Get(ctx, client.ObjectKeyFromObject(obj), existing); err != nil {
+			return err
+		}
+		if existing.Annotations == nil {
+			existing.Annotations = map[string]string{}
+		}
+		existing.Annotations["ci-operator.openshift.io/rv-conflict-test"] = "1"
+		if err := c.Update(ctx, existing); err != nil {
+			return err
+		}
+		return kerrors.NewConflict(buildapi.Resource("builds"), obj.GetName(), fmt.Errorf("resource version mismatch"))
+	}
+	if count == 2 && c.secondDeleteErr != nil {
+		// The server can report that the old Build was absent before the replacement appeared.
+		return c.secondDeleteErr
+	}
+	return c.BuildClient.Delete(ctx, obj, opts...)
+}
+
+func (c *cachedBuildTestClient) Logs(namespace, name string, _ *buildapi.BuildLogOptions) (io.ReadCloser, error) {
+	build := &buildapi.Build{}
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: namespace, Name: name}, build); err != nil {
+		return nil, err
+	}
+	return io.NopCloser(strings.NewReader(string(build.UID) + "\n")), nil
+}
+
+// checkBuildLog compares the decompressed build log artifact with the expected contents.
+func checkBuildLog(t *testing.T, path, want string) {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	r, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	log, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(want, string(log)); diff != "" {
+		t.Errorf("unexpected build log (-want +got):\n%s", diff)
+	}
+}
+
 func TestWaitForBuild(t *testing.T) {
 	ns := "ns"
 	now := meta.Time{Time: time.Now()}
@@ -414,7 +688,7 @@ func TestWaitForBuild(t *testing.T) {
 							CompletionTimestamp: &end,
 						},
 					},
-				).Build(), nil), nil, nil, "", "", nil),
+				).Build(), nil), nil, nil, "", "", nil, time.Time{}),
 			expected: fmt.Errorf("build didn't start running within 0s (phase: Pending)"),
 		},
 		{
@@ -443,7 +717,7 @@ func TestWaitForBuild(t *testing.T) {
 							Namespace: ns,
 						},
 					},
-				).Build(), nil), nil, nil, "", "", nil),
+				).Build(), nil), nil, nil, "", "", nil, time.Time{}),
 			expected: fmt.Errorf("build didn't start running within 0s (phase: Pending):\nFound 0 events for Pod some-build-build:"),
 		},
 		{
@@ -484,7 +758,7 @@ func TestWaitForBuild(t *testing.T) {
 							}},
 						},
 					},
-				).Build(), nil), nil, nil, "", "", nil),
+				).Build(), nil), nil, nil, "", "", nil, time.Time{}),
 			expected: fmt.Errorf(`build didn't start running within 0s (phase: Pending):
 * Container the-container is not ready with reason the_reason and message the_message
 Found 0 events for Pod some-build-build:`),
@@ -503,7 +777,7 @@ Found 0 events for Pod some-build-build:`),
 						StartTimestamp:      &start,
 						CompletionTimestamp: &end,
 					},
-				}).Build(), nil), nil, nil, "", "", nil),
+				}).Build(), nil), nil, nil, "", "", nil, time.Time{}),
 			timeout: 30 * time.Minute,
 		},
 		{
@@ -547,7 +821,7 @@ Found 0 events for Pod some-build-build:`),
 							Time: now.Add(-59 * time.Minute),
 						},
 					},
-				}).Build(), nil), nil, nil, "", "", nil),
+				}).Build(), nil), nil, nil, "", "", nil, time.Time{}),
 			timeout: 30 * time.Minute,
 		},
 		{
@@ -612,6 +886,44 @@ func TestHandleFailedBuildUsesWatchSnapshot(t *testing.T) {
 	client := NewFakeBuildClient(loggingclient.New(fakectrlruntimeclient.NewClientBuilder().Build(), nil), "")
 	if err := handleFailedBuild(context.Background(), client, ns, "src-amd64", waitErr); err != nil {
 		t.Fatalf("expected retry (nil), got %v", err)
+	}
+}
+
+func TestRetryFailedCachedBuild(t *testing.T) {
+	start := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
+	completed := meta.NewTime(start.Add(-time.Minute))
+	for _, tc := range []struct {
+		name    string
+		reason  buildapi.StatusReason
+		snippet string
+	}{
+		{name: "infrastructure reason", reason: buildapi.StatusReasonBuildPodEvicted},
+		{name: "infrastructure log hint", snippet: "net/http: TLS handshake timeout"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			failed := &buildapi.Build{
+				ObjectMeta: meta.ObjectMeta{Namespace: "target-namespace", Name: "image-amd64", UID: "cached"},
+				Status: buildapi.BuildStatus{
+					Phase: buildapi.BuildPhaseFailed, CompletionTimestamp: &completed, Reason: tc.reason, LogSnippet: tc.snippet,
+				},
+			}
+			key := client.ObjectKeyFromObject(failed)
+			buildClient := NewFakeBuildClient(loggingclient.New(fakectrlruntimeclient.NewClientBuilder().WithObjects(failed).Build(), nil), "")
+			if err := retryFailedCachedBuild(ctx, buildClient, key, start); err != nil {
+				t.Fatal(err)
+			}
+			var current buildapi.Build
+			if err := buildClient.Get(ctx, key, &current); err != nil {
+				t.Fatalf("infrastructure failure should remain for the existing retry path: %v", err)
+			}
+			if err := handleFailedBuild(ctx, buildClient, key.Namespace, key.Name, &failedBuildError{build: &current, err: errors.New("build failed")}); err != nil {
+				t.Fatalf("existing infrastructure retry returned %v", err)
+			}
+			if err := buildClient.Get(ctx, key, &current); !kerrors.IsNotFound(err) {
+				t.Errorf("infrastructure retry should remove the failed build, got %v", err)
+			}
+		})
 	}
 }
 
@@ -749,6 +1061,8 @@ func (c *fakeBuildClient) LocalRegistryDNS() string {
 }
 
 func (c *fakeBuildClient) MetricsAgent() *metrics.MetricsAgent { return nil }
+
+func (c *fakeBuildClient) RetryFailedCachedBuildsBefore() time.Time { return time.Time{} }
 
 func (c *fakeBuildClient) Client() loggingclient.LoggingClient {
 	return c.LoggingClient

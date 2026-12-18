@@ -675,29 +675,26 @@ func gatherContainerLogsOutput(podClient kubernetes.PodClient, artifactDir, name
 	return utilerrors.NewAggregate(validationErrors)
 }
 
-// for gathering build logs (successful or failed) to the artifacts, there is no way to augment the pod spec
-// created by the build controller to add the artifacts container; this method cherry picks elements
-// from downloadArtifacts and gatherContainerLogsOutput and munges them in conjunction with the build
-// api logging capabilities; also, without needing to inject an artifacts container, some of the complexities
-// around download/copy from the artifacts container's volume mount and multiple pods are avoided.
-func gatherBuildLog(buildClient BuildClient, namespace, buildName string) error {
+// gatherBuildLog saves compressed logs from the Build API to the job artifacts.
+// Cached failure logs go to a separate subdirectory and are fetched without waiting for a pod.
+func gatherBuildLog(buildClient BuildClient, namespace, buildName, artifactSubdir string) error {
 	artifactDir, set := api.Artifacts()
 	if !set {
 		return nil
 	}
 	// adding a subdir to the artifactDir path similar to downloadArtifacts adding the container-logs subdir
-	dir := filepath.Join(artifactDir, "build-logs")
+	dir := filepath.Join(artifactDir, "build-logs", artifactSubdir)
 	if err := os.MkdirAll(dir, 0750); err != nil {
 		return fmt.Errorf("unable to create directory %s: %w", dir, err)
 	}
-	file, err := os.Create(fmt.Sprintf("%s/%s.log.gz", dir, buildName))
+	file, err := os.Create(filepath.Join(dir, buildName+".log.gz"))
 	if err != nil {
 		return fmt.Errorf("cannot create file: %w", err)
 	}
 	defer file.Close()
 	w := gzip.NewWriter(file)
 	defer w.Close()
-	if rc, err := buildClient.Logs(namespace, buildName, &buildapi.BuildLogOptions{Timestamps: true}); err == nil {
+	if rc, err := buildClient.Logs(namespace, buildName, &buildapi.BuildLogOptions{Timestamps: true, NoWait: artifactSubdir != ""}); err == nil {
 		defer rc.Close()
 		if _, err := io.Copy(w, rc); err != nil {
 			return fmt.Errorf("error: Unable to copy log output from pod container %s: %w", buildName, err)

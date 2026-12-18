@@ -3,6 +3,7 @@ package steps
 import (
 	"context"
 	"io"
+	"time"
 
 	"k8s.io/client-go/rest"
 
@@ -21,6 +22,7 @@ type BuildClient interface {
 	ManifestToolDockerCfg() string
 	LocalRegistryDNS() string
 	MetricsAgent() *metrics.MetricsAgent
+	RetryFailedCachedBuildsBefore() time.Time
 }
 
 type buildClient struct {
@@ -30,9 +32,12 @@ type buildClient struct {
 	manifestToolDockerCfg string
 	localRegistryDNS      string
 	metricsAgent          *metrics.MetricsAgent
+
+	retryFailedCachedBuildsBefore time.Time
 }
 
-func NewBuildClient(client loggingclient.LoggingClient, restClient rest.Interface, nodeArchitectures []string, manifestToolDockerCfg, localRegistryDNS string, metricsAgent *metrics.MetricsAgent) BuildClient {
+// NewBuildClient constructs the Build client with an optional cutoff for retrying cached failures.
+func NewBuildClient(client loggingclient.LoggingClient, restClient rest.Interface, nodeArchitectures []string, manifestToolDockerCfg, localRegistryDNS string, metricsAgent *metrics.MetricsAgent, retryFailedCachedBuildsBefore time.Time) BuildClient {
 	return &buildClient{
 		LoggingClient:         client,
 		client:                restClient,
@@ -40,6 +45,8 @@ func NewBuildClient(client loggingclient.LoggingClient, restClient rest.Interfac
 		manifestToolDockerCfg: manifestToolDockerCfg,
 		localRegistryDNS:      localRegistryDNS,
 		metricsAgent:          metricsAgent,
+
+		retryFailedCachedBuildsBefore: retryFailedCachedBuildsBefore,
 	}
 }
 
@@ -67,6 +74,11 @@ func (c *buildClient) LocalRegistryDNS() string {
 
 func (c *buildClient) MetricsAgent() *metrics.MetricsAgent {
 	return c.metricsAgent
+}
+
+// RetryFailedCachedBuildsBefore returns the invocation start time, or zero when cached failures are reused.
+func (c *buildClient) RetryFailedCachedBuildsBefore() time.Time {
+	return c.retryFailedCachedBuildsBefore
 }
 
 func (c *buildClient) Client() loggingclient.LoggingClient {

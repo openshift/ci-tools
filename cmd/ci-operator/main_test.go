@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"maps"
 	"os"
@@ -38,6 +39,28 @@ import (
 	utilgzip "github.com/openshift/ci-tools/pkg/util/gzip"
 	"github.com/openshift/ci-tools/pkg/validation"
 )
+
+func TestBindOptions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{name: "cached build retry disabled by default"},
+		{name: "cached build retry enabled explicitly", args: []string{"--retry-failed-cached-builds"}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			flags := flag.NewFlagSet(tc.name, flag.ContinueOnError)
+			options := bindOptions(flags)
+			if err := flags.Parse(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			if options.retryFailedCachedBuilds != tc.want {
+				t.Errorf("retryFailedCachedBuilds = %t, want %t", options.retryFailedCachedBuilds, tc.want)
+			}
+		})
+	}
+}
 
 func init() {
 	if err := imagev1.AddToScheme(scheme.Scheme); err != nil {

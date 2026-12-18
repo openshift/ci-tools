@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	utilerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -435,7 +436,7 @@ func handleFailedBuild(ctx context.Context, client BuildClient, ns, name string,
 		return err
 	}
 
-	if !(isInfraReason(b.Status.Reason) || hintsAtInfraReason(b.Status.LogSnippet)) {
+	if !isInfraBuildFailure(b) {
 		logrus.Debugf("Build %q (created at %v) classified as legitimate failure, will not be retried", name, b.CreationTimestamp)
 		return err
 	}
@@ -444,21 +445,79 @@ func handleFailedBuild(ctx context.Context, client BuildClient, ns, name string,
 
 	// Remove workload from metrics watching since we're about to delete and recreate the build
 	client.MetricsAgent().RemoveNodeWorkload(name)
+	return deleteBuildForRetry(ctx, client, b, metav1.Preconditions{UID: &b.UID})
+}
 
-	zero := int64(0)
-	foreground := metav1.DeletePropagationForeground
-	opts := metav1.DeleteOptions{
-		GracePeriodSeconds: &zero,
-		Preconditions:      &metav1.Preconditions{UID: &b.UID},
-		PropagationPolicy:  &foreground,
+// retryFailedCachedBuild removes an eligible failure once, before the usual build attempts.
+func retryFailedCachedBuild(ctx context.Context, client BuildClient, key ctrlruntimeclient.ObjectKey, before time.Time) error {
+	b := &buildapi.Build{}
+	if err := client.Get(ctx, key, b); err != nil {
+		if kerrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("could not get cached build %s: %w", key, err)
 	}
-	if delErr := client.Delete(ctx, b, &ctrlruntimeclient.DeleteOptions{Raw: &opts}); delErr != nil && !kerrors.IsNotFound(delErr) && !kerrors.IsConflict(delErr) {
-		return fmt.Errorf("could not delete build %s: %w", name, delErr)
+	// Build completion timestamps have second precision. Leave failures in the
+	// invocation's starting second alone because their ordering is ambiguous.
+	if (b.Status.Phase != buildapi.BuildPhaseFailed && b.Status.Phase != buildapi.BuildPhaseError) ||
+		b.Status.CompletionTimestamp.IsZero() || !b.Status.CompletionTimestamp.Time.Before(before.Truncate(time.Second)) ||
+		isInfraBuildFailure(b) {
+		return nil
 	}
-	if waitErr := waitForBuildDeletion(ctx, client, ns, name); waitErr != nil {
-		return fmt.Errorf("could not wait for build %s to be deleted: %w", name, waitErr)
+	if !b.DeletionTimestamp.IsZero() {
+		return waitForBuildDeletion(ctx, client, key, b.UID)
 	}
-	return nil
+
+	log := logrus.WithFields(logrus.Fields{"build": key, "reason": b.Status.Reason, "message": b.Status.Message})
+	log.Info("Retrying a failed cached build")
+	if err := gatherBuildLog(client, key.Namespace, key.Name, "cached-failures"); err != nil {
+		log.WithError(err).Warn("Failed gathering cached build logs into artifacts")
+	}
+	return deleteBuildForRetry(ctx, client, b, metav1.Preconditions{UID: &b.UID, ResourceVersion: &b.ResourceVersion})
+}
+
+// deleteBuildForRetry deletes the selected Build and waits for its foreground deletion.
+// A precondition Conflict is re-checked: peer deletion or replacement succeeds, while an
+// intact Build with a newer resource version is deleted again instead of treating the
+// conflict as successful removal.
+func deleteBuildForRetry(ctx context.Context, client BuildClient, b *buildapi.Build, preconditions metav1.Preconditions) error {
+	key := ctrlruntimeclient.ObjectKeyFromObject(b)
+	uid := b.UID
+	for attempt := 0; attempt < 3; attempt++ {
+		zero := int64(0)
+		foreground := metav1.DeletePropagationForeground
+		opts := ctrlruntimeclient.DeleteOptions{
+			GracePeriodSeconds: &zero,
+			Preconditions:      &preconditions,
+			PropagationPolicy:  &foreground,
+		}
+		err := client.Delete(ctx, b, &opts)
+		switch {
+		case err == nil:
+			return waitForBuildDeletion(ctx, client, key, uid)
+		case kerrors.IsNotFound(err):
+			return nil
+		case !kerrors.IsConflict(err):
+			return fmt.Errorf("could not delete build %s: %w", b.Name, err)
+		}
+
+		current := &buildapi.Build{}
+		if getErr := client.Get(ctx, key, current); getErr != nil {
+			if kerrors.IsNotFound(getErr) {
+				return nil
+			}
+			return fmt.Errorf("could not get build %s after delete conflict: %w", key, getErr)
+		}
+		if current.UID != uid {
+			return nil
+		}
+		if !current.DeletionTimestamp.IsZero() {
+			return waitForBuildDeletion(ctx, client, key, uid)
+		}
+		b = current
+		preconditions = metav1.Preconditions{UID: &current.UID, ResourceVersion: &current.ResourceVersion}
+	}
+	return fmt.Errorf("could not delete build %s: precondition conflicts persist", key)
 }
 
 func isBuildPhaseTerminated(phase buildapi.BuildPhase) bool {
@@ -586,6 +645,11 @@ func constructMultiArchBuilds(build buildapi.Build, stepArchitectures []string) 
 func handleBuild(ctx context.Context, client BuildClient, podClient kubernetes.PodClient, build buildapi.Build) error {
 	const attempts = 5
 	ns, name := build.Namespace, build.Name
+	if before := client.RetryFailedCachedBuildsBefore(); !before.IsZero() {
+		if err := retryFailedCachedBuild(ctx, client, ctrlruntimeclient.ObjectKeyFromObject(&build), before); err != nil {
+			return err
+		}
+	}
 	var errs []error
 	if err := wait.ExponentialBackoff(wait.Backoff{Duration: time.Minute, Factor: 1.5, Steps: attempts}, func() (bool, error) {
 		var attempt buildapi.Build
@@ -605,7 +669,7 @@ func handleBuild(ctx context.Context, client BuildClient, podClient kubernetes.P
 			errs = append(errs, err)
 			return false, handleFailedBuild(ctx, client, ns, name, err)
 		}
-		if err := gatherBuildLog(client, ns, name); err != nil {
+		if err := gatherBuildLog(client, ns, name, ""); err != nil {
 			// log error but do not fail successful build
 			logrus.WithError(err).Warnf("Failed gathering successful build %s logs into artifacts.", name)
 		}
@@ -619,27 +683,26 @@ func handleBuild(ctx context.Context, client BuildClient, podClient kubernetes.P
 	return nil
 }
 
-func waitForBuildDeletion(ctx context.Context, client ctrlruntimeclient.Client, ns, name string) error {
-	ch := make(chan error)
-	go func() {
-		ch <- wait.ExponentialBackoff(wait.Backoff{
-			Duration: 10 * time.Millisecond, Factor: 2, Steps: 10,
-		}, func() (done bool, err error) {
-			if err := client.Get(ctx, ctrlruntimeclient.ObjectKey{Namespace: ns, Name: name}, &buildapi.Build{}); err != nil {
-				if kerrors.IsNotFound(err) {
-					return true, nil
-				}
-				return false, err
-			}
-			return false, nil
-		})
-	}()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case err := <-ch:
-		return err
+// waitForBuildDeletion waits until the selected UID is gone or replaced.
+func waitForBuildDeletion(ctx context.Context, client ctrlruntimeclient.Client, key ctrlruntimeclient.ObjectKey, uid types.UID) error {
+	backoff := wait.Backoff{Duration: 10 * time.Millisecond, Factor: 2, Steps: 10}
+	if err := wait.ExponentialBackoffWithContext(ctx, backoff, func(ctx context.Context) (bool, error) {
+		var current buildapi.Build
+		if err := client.Get(ctx, key, &current); err != nil {
+			return kerrors.IsNotFound(err), ctrlruntimeclient.IgnoreNotFound(err)
+		}
+		// Keep waiting while the selected Build exists, including while its
+		// DeletionTimestamp is set. An intact Build with the same UID is not done.
+		return current.UID != uid, nil
+	}); err != nil {
+		return fmt.Errorf("could not wait for build %s to be deleted: %w", key, err)
 	}
+	return nil
+}
+
+// isInfraBuildFailure reports whether the existing infrastructure retry policy applies.
+func isInfraBuildFailure(b *buildapi.Build) bool {
+	return isInfraReason(b.Status.Reason) || hintsAtInfraReason(b.Status.LogSnippet)
 }
 
 func isInfraReason(reason buildapi.StatusReason) bool {
@@ -760,7 +823,7 @@ func waitForBuild(
 			case buildapi.BuildPhaseFailed, buildapi.BuildPhaseCancelled, buildapi.BuildPhaseError:
 				logrus.Infof("Build %s failed, printing logs:", build.Name)
 				printBuildLogs(buildClient, build.Namespace, build.Name)
-				if err := gatherBuildLog(buildClient, build.Namespace, build.Name); err != nil {
+				if err := gatherBuildLog(buildClient, build.Namespace, build.Name, ""); err != nil {
 					logrus.WithError(err).Warnf("Failed gathering failed build %s logs into artifacts.", build.Name)
 				}
 				podClient.MetricsAgent().StorePodLifecycleMetrics(buildPodName, build.Namespace, corev1.PodFailed)

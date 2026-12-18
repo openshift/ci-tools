@@ -155,6 +155,7 @@ var (
 const CustomProwMetadata = "custom-prow-metadata.json"
 
 func main() {
+	start := time.Now()
 	censor, closer, err := setupLogger()
 	if err != nil {
 		logrus.WithError(err).Fatal("Could not set up logging.")
@@ -230,7 +231,7 @@ func main() {
 	}
 
 	opt.metricsAgent.Record(metrics.NewInsightsEvent(metrics.InsightStarted, metrics.Context{"job_spec": opt.jobSpec.MetricsData()}))
-	if errs := opt.Run(); len(errs) > 0 {
+	if errs := opt.Run(start); len(errs) > 0 {
 		var defaulted []error
 		for _, err := range errs {
 			defaulted = append(defaulted, results.DefaultReason(err))
@@ -349,6 +350,8 @@ type options struct {
 	cleanupDuration        time.Duration
 	cleanupDurationSet     bool
 
+	retryFailedCachedBuilds bool
+
 	inputHash                  string
 	secrets                    []*coreapi.Secret
 	graphConfig                api.GraphConfiguration
@@ -453,6 +456,7 @@ func bindOptions(flag *flag.FlagSet) *options {
 	flag.StringVar(&opt.baseNamespace, "base-namespace", "stable", "Namespace to read builds from, defaults to stable.")
 	flag.DurationVar(&opt.idleCleanupDuration, "delete-when-idle", opt.idleCleanupDuration, "If no pod is running for longer than this interval, delete the namespace. Set to zero to retain the contents. Requires the namespace TTL controller to be deployed.")
 	flag.DurationVar(&opt.cleanupDuration, "delete-after", opt.cleanupDuration, "If namespace exists for longer than this interval, delete the namespace. Set to zero to retain the contents. Requires the namespace TTL controller to be deployed.")
+	flag.BoolVar(&opt.retryFailedCachedBuilds, "retry-failed-cached-builds", false, "Allow one fresh attempt for each cached build that failed before this invocation.")
 
 	// actions to add to the graph
 	flag.BoolVar(&opt.promote, "promote", false, "When all other targets complete, publish the set of images built by this job into the release configuration.")
@@ -1030,7 +1034,8 @@ func (o *options) startHTTPServer(cancel func(), srv *http.Server) (string, erro
 	return addr, nil
 }
 
-func (o *options) Run() (errs []error) {
+// Run executes the build graph and uses invocationStart to distinguish pre-existing build failures.
+func (o *options) Run(invocationStart time.Time) (errs []error) {
 	start := time.Now()
 	var httpSrv *http.Server
 
@@ -1112,6 +1117,9 @@ func (o *options) Run() (errs []error) {
 	}
 
 	cfg := o.ToGraphConfig()
+	if o.retryFailedCachedBuilds {
+		cfg.RetryFailedCachedBuildsBefore = invocationStart
+	}
 	cfg.LeaseClient = leaseClient
 	cfg.NodeArchitectures = nodeArchitectures
 	cfg.IntegratedStreams = streams

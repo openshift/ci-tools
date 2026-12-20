@@ -219,13 +219,17 @@ func (s *supplementalCIImagesServiceWithMirrorStore) Mirror(m map[string]quayioc
 			WithField("sourceDigest", sourceInfo.Digest).WithField("targetDigest", targetInfo.Digest).
 			Info("Image needs sync")
 
-		timeStr := time.Now().Format("20060102150405")
-		if err := s.mirrorStore.Put(quayiociimagesdistributor.MirrorTask{
-			Source:      targetToQuayImage(k),
-			Destination: targetToQuayImage(timeStr + "_prune___ci_images_mirror__" + k),
-			Owner:       "supplementalCIImagesService",
-		}); err != nil {
-			return fmt.Errorf("failed to put mirror task: %w", err)
+		// Prune only when the QCI tag already exists. Enqueuing prune from a
+		// missing tag fails with "manifest unknown" and poisons mirror batches.
+		if targetInfo.Digest != "" {
+			timeStr := time.Now().Format("20060102150405")
+			if err := s.mirrorStore.Put(quayiociimagesdistributor.MirrorTask{
+				Source:      targetToQuayImage(k),
+				Destination: targetToQuayImage(timeStr + "_prune___ci_images_mirror__" + k),
+				Owner:       "supplementalCIImagesService",
+			}); err != nil {
+				return fmt.Errorf("failed to put mirror task: %w", err)
+			}
 		}
 		if err := s.mirrorStore.Put(quayiociimagesdistributor.MirrorTask{
 			Source:      source,

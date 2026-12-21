@@ -961,6 +961,11 @@ func TestHintsAtInfraReason(t *testing.T) {
 			expected:   true,
 		},
 		{
+			name:       "rpm unavailable in external repos",
+			logSnippet: "No match for argument: python3-cinderclient\nError: Unable to find a match: python3-cinderclient",
+			expected:   true,
+		},
+		{
 			name:       "could not resolve host",
 			logSnippet: "Could not resolve host: registry.example.com",
 			expected:   true,

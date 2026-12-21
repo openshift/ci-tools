@@ -435,7 +435,7 @@ func handleFailedBuild(ctx context.Context, client BuildClient, ns, name string,
 		return err
 	}
 
-	if !(isInfraReason(b.Status.Reason) || hintsAtInfraReason(b.Status.LogSnippet)) {
+	if !isInfraBuildFailure(b) {
 		logrus.Debugf("Build %q (created at %v) classified as legitimate failure, will not be retried", name, b.CreationTimestamp)
 		return err
 	}
@@ -642,6 +642,11 @@ func waitForBuildDeletion(ctx context.Context, client ctrlruntimeclient.Client, 
 	}
 }
 
+// isInfraBuildFailure reports whether the existing infrastructure retry policy applies.
+func isInfraBuildFailure(b *buildapi.Build) bool {
+	return isInfraReason(b.Status.Reason) || hintsAtInfraReason(b.Status.LogSnippet)
+}
+
 func isInfraReason(reason buildapi.StatusReason) bool {
 	infraReasons := []buildapi.StatusReason{
 		buildapi.StatusReasonBuildPodEvicted,
@@ -666,6 +671,7 @@ func hintsAtInfraReason(logSnippet string) bool {
 	return strings.Contains(logSnippet, "error: build error: no such image") ||
 		strings.Contains(logSnippet, "[Errno 256] No more mirrors to try.") ||
 		strings.Contains(logSnippet, "Error: Failed to synchronize cache for repo") ||
+		strings.Contains(logSnippet, "Error: Unable to find a match:") ||
 		strings.Contains(logSnippet, "Could not resolve host: ") ||
 		strings.Contains(logSnippet, "net/http: TLS handshake timeout") ||
 		strings.Contains(logSnippet, "All mirrors were tried") ||

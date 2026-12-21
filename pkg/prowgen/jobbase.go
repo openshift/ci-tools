@@ -135,6 +135,9 @@ func NewProwJobBaseBuilder(configSpec *cioperatorapi.ReleaseBuildConfiguration, 
 	if private && !expose {
 		b.base.Hidden = true
 	}
+	if configSpec.Prowgen != nil && configSpec.Prowgen.TenantID != "" {
+		b.base.ProwJobDefault = &prowv1.ProwJobDefault{TenantID: configSpec.Prowgen.TenantID}
+	}
 
 	b.info = info
 	return b

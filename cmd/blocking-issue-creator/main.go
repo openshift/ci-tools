@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,7 +32,8 @@ type options struct {
 	promotion.FutureOptions
 	github prowflagutil.GitHubOptions
 
-	dryRun bool
+	dryRun        bool
+	excludedRepos prowflagutil.Strings
 }
 
 func (o *options) Validate() error {
@@ -44,15 +46,18 @@ func (o *options) Validate() error {
 	return nil
 }
 
+// bind registers the merge blocker publisher's flags.
+func (o *options) bind(fs *flag.FlagSet) {
+	fs.BoolVar(&o.dryRun, "dry-run", true, "Dry run for testing. Uses API tokens but does not mutate.")
+	fs.Var(&o.excludedRepos, "exclude-repo", "Skip issue management for this exact org/repo. Can be passed multiple times.")
+	o.github.AddFlags(fs)
+	o.FutureOptions.Bind(fs)
+}
+
 func gatherOptions() options {
 	o := options{}
 	fs := flag.NewFlagSet(os.Args[0], flag.ExitOnError)
-
-	fs.BoolVar(&o.dryRun, "dry-run", true, "Dry run for testing. Uses API tokens but does not mutate.")
-
-	o.github.AddFlags(fs)
-	o.FutureOptions.Bind(fs)
-
+	o.bind(fs)
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		logrus.WithError(err).Fatal("could not parse input")
 	}
@@ -87,35 +92,42 @@ func main() {
 		logrus.WithError(err).Fatal("failed to throttle")
 	}
 
-	if err := o.OperateOnCIOperatorConfigDir(o.ConfigDir, api.WithoutOKD, func(configuration *api.ReleaseBuildConfiguration, repoInfo *config.Info) error {
-		logger := config.LoggerForInfo(*repoInfo)
-
-		branches := sets.New[string]()
-		for _, futureRelease := range o.FutureReleases.Strings() {
-			futureBranch, err := promotion.DetermineReleaseBranch(o.CurrentRelease, futureRelease, repoInfo.Branch)
-			if err != nil {
-				logger.WithError(err).Error("Failed to determine release branch.")
-				failed = true
-				return nil
-			}
-			if futureBranch == repoInfo.Branch {
-				logger.Debugf("Skipping branch %s as it is the current development branch.", futureBranch)
-				continue
-			}
-
-			branches.Insert(futureBranch)
-		}
-
-		if err := manageIssues(ghClient, botUser.Login, repoInfo, branches, logger); err != nil {
+	if err := o.OperateOnCIOperatorConfigDir(o.ConfigDir, api.WithoutOKD, func(_ *api.ReleaseBuildConfiguration, repoInfo *config.Info) error {
+		if err := o.reconcileRepo(ghClient, botUser.Login, repoInfo, time.Sleep); err != nil {
 			failed = true
 		}
-
-		// sleep to respect Github's API 30 requests per minute limit, absolute minimum is above 2 seconds
-		time.Sleep(5 * time.Second)
 		return nil
 	}); err != nil || failed {
 		logrus.WithError(err).Fatal("Could not publish merge blocking issues.")
 	}
+}
+
+// reconcileRepo skips excluded repositories and manages merge blockers for the rest.
+// It pauses after contacting GitHub to respect the API's search rate limit.
+func (o *options) reconcileRepo(client githubClient, githubLogin string, repoInfo *config.Info, pause func(time.Duration)) error {
+	logger := config.LoggerForInfo(*repoInfo)
+	if slices.Contains(o.excludedRepos.Strings(), repoInfo.Org+"/"+repoInfo.Repo) {
+		logger.Info("Skipping merge blocker issue management due to --exclude-repo.")
+		return nil
+	}
+
+	branches := sets.New[string]()
+	for _, futureRelease := range o.FutureReleases.Strings() {
+		futureBranch, err := promotion.DetermineReleaseBranch(o.CurrentRelease, futureRelease, repoInfo.Branch)
+		if err != nil {
+			logger.WithError(err).Error("Failed to determine release branch.")
+			return err
+		}
+		if futureBranch == repoInfo.Branch {
+			logger.Debugf("Skipping branch %s as it is the current development branch.", futureBranch)
+			continue
+		}
+		branches.Insert(futureBranch)
+	}
+
+	err := manageIssues(client, githubLogin, repoInfo, branches, logger)
+	pause(5 * time.Second)
+	return err
 }
 
 func manageIssues(client githubClient, githubLogin string, repoInfo *config.Info, branches sets.Set[string], logger *logrus.Entry) error {

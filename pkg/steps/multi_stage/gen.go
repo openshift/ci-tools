@@ -203,12 +203,12 @@ func (s *multiStageTestStep) generatePods(
 		}...)
 		container.Env = append(container.Env, env...)
 		container.Env = append(container.Env, s.generateParams(step.Environment)...)
-		depEnv, depErrs := s.envForDependencies(step)
+		dependencies, depErrs := s.resolveDependencies(step, claimRelease)
 		if len(depErrs) != 0 {
 			errs = append(errs, depErrs...)
 			continue
 		}
-		container.Env = append(container.Env, depEnv...)
+		container.Env = append(container.Env, dependencies.env...)
 		if owner := s.jobSpec.Owner(); owner != nil {
 			pod.OwnerReferences = append(pod.OwnerReferences, *owner)
 		}
@@ -278,6 +278,10 @@ func (s *multiStageTestStep) generatePods(
 		}
 
 		addLeaseProxyScripts(pod, container)
+		if err := addDependencyVolumes(pod, container, dependencies.mounts); err != nil {
+			errs = append(errs, fmt.Errorf("step %s: %w", step.As, err))
+			continue
+		}
 
 		ret = append(ret, *pod)
 	}
@@ -418,33 +422,98 @@ func (s *multiStageTestStep) generateParams(env []api.StepParameter) []coreapi.E
 	return ret
 }
 
-func (s *multiStageTestStep) envForDependencies(step api.LiteralTestStep) ([]coreapi.EnvVar, []error) {
-	var env []coreapi.EnvVar
+// dependencyResources holds the resolved environment variables and image mounts for a step.
+type dependencyResources struct {
+	env    []coreapi.EnvVar
+	mounts []dependencyImageMount
+}
+
+// dependencyImageMount pairs a resolved image reference with its container mount path.
+type dependencyImageMount struct {
+	reference string
+	mountPath string
+}
+
+// resolveDependencies resolves each pull spec once for both the environment and image volume.
+func (s *multiStageTestStep) resolveDependencies(step api.LiteralTestStep, claimRelease *api.ClaimRelease) (dependencyResources, []error) {
+	var resources dependencyResources
 	var errs []error
-	var claimRelease *api.ClaimRelease
-	if s.clusterClaim != nil {
-		claimRelease = s.clusterClaim.ClaimRelease(s.name)
-	}
 	for _, dependency := range step.Dependencies {
-		var ref string
-		// if a fully-qualified pull spec was provided, then just use that. It'll be up to the job to use that pull spec
-		// correctly as it could possibly point to an external registry that ci-operator will itself not have access to.
-		if dependency.PullSpec != "" {
-			ref = dependency.PullSpec
-		} else {
+		ref := dependency.PullSpec
+		if ref == "" {
 			imageStream, name, _ := s.config.DependencyParts(dependency, claimRelease)
 			depRef, err := utils.ImageDigestFor(s.client, s.jobSpec.Namespace, imageStream, name)()
 			if err != nil {
-				errs = append(errs, fmt.Errorf("could not determine image pull spec for image %s on step %s", dependency.Name, step.As))
+				errs = append(errs, fmt.Errorf("could not determine image pull spec for image %s on step %s: %w", dependency.Name, step.As, err))
 				continue
 			}
 			ref = depRef
 		}
-		env = append(env, coreapi.EnvVar{
+		resources.env = append(resources.env, coreapi.EnvVar{
 			Name: dependency.Env, Value: ref,
 		})
+		if dependency.MountPath != "" {
+			resources.mounts = append(resources.mounts, dependencyImageMount{
+				reference: ref,
+				mountPath: dependency.MountPath,
+			})
+		}
 	}
-	return env, errs
+	return resources, errs
+}
+
+// serviceAccountTokenMountPath is the default mount path used by service-account admission.
+const serviceAccountTokenMountPath = "/var/run/secrets/kubernetes.io/serviceaccount"
+
+// addDependencyVolumes adds read-only image mounts to the decorated step pod.
+// It rejects mount paths that overlap other mounts in the step container.
+func addDependencyVolumes(pod *coreapi.Pod, container *coreapi.Container, mounts []dependencyImageMount) error {
+	if len(mounts) == 0 {
+		return nil
+	}
+	names := sets.New[string]()
+	for _, volume := range pod.Spec.Volumes {
+		names.Insert(volume.Name)
+	}
+	nextName := 0
+	for _, mount := range mounts {
+		// Kubernetes adds this mount after pod generation and skips it if the path is already in use.
+		if pod.Spec.AutomountServiceAccountToken == nil || *pod.Spec.AutomountServiceAccountToken {
+			if podsutils.CompareMountPaths(mount.mountPath, serviceAccountTokenMountPath) != podsutils.MountPathsDisjoint {
+				return fmt.Errorf("dependency mount at %q overlaps the service account token mount at %q", mount.mountPath, serviceAccountTokenMountPath)
+			}
+		}
+		for _, existing := range container.VolumeMounts {
+			if podsutils.CompareMountPaths(mount.mountPath, existing.MountPath) != podsutils.MountPathsDisjoint {
+				return fmt.Errorf("dependency mount at %q overlaps volume %q mounted at %q", mount.mountPath, existing.Name, existing.MountPath)
+			}
+		}
+		var name string
+		for {
+			name = fmt.Sprintf("dependency-%d", nextName)
+			nextName++
+			if !names.Has(name) {
+				break
+			}
+		}
+		pullPolicy := coreapi.PullAlways
+		if strings.Contains(mount.reference, "@") {
+			pullPolicy = coreapi.PullIfNotPresent
+		}
+		pod.Spec.Volumes = append(pod.Spec.Volumes, coreapi.Volume{
+			Name: name,
+			VolumeSource: coreapi.VolumeSource{Image: &coreapi.ImageVolumeSource{
+				Reference:  mount.reference,
+				PullPolicy: pullPolicy,
+			}},
+		})
+		container.VolumeMounts = append(container.VolumeMounts, coreapi.VolumeMount{
+			Name:      name,
+			MountPath: path.Clean(mount.mountPath),
+			ReadOnly:  true,
+		})
+	}
+	return nil
 }
 
 func getClusterClaimPodParams(secretVolumeMounts []coreapi.VolumeMount, testName string) ([]coreapi.EnvVar, []coreapi.VolumeMount, error) {

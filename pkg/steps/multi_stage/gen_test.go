@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,17 +13,23 @@ import (
 	coreapi "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/diff"
 	utilerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/utils/ptr"
+	fakectrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	prowapi "sigs.k8s.io/prow/pkg/apis/prowjobs/v1"
 	prowdapi "sigs.k8s.io/prow/pkg/pod-utils/downwardapi"
 
+	imagev1 "github.com/openshift/api/image/v1"
+
 	"github.com/openshift/ci-tools/pkg/api"
 	"github.com/openshift/ci-tools/pkg/steps/csi_secrets"
+	"github.com/openshift/ci-tools/pkg/steps/loggingclient"
 	"github.com/openshift/ci-tools/pkg/testhelper"
+	testhelper_kube "github.com/openshift/ci-tools/pkg/testhelper/kubernetes"
 )
 
 func TestGeneratePods(t *testing.T) {
@@ -228,6 +235,224 @@ func TestGeneratePods(t *testing.T) {
 			}
 
 			testhelper.CompareWithFixture(t, ret)
+		})
+	}
+
+	testCases := []struct {
+		name            string
+		dependencies    []api.StepDependency
+		imageStream     *imagev1.ImageStream
+		noKubeconfig    bool
+		credentials     []api.CredentialReference
+		expectedEnv     []coreapi.EnvVar
+		expectedVolumes []coreapi.Volume
+		expectedMounts  []coreapi.VolumeMount
+		expectedError   string
+	}{
+		{
+			name: "no mount_path produces no volumes",
+			dependencies: []api.StepDependency{
+				{Name: "src", Env: "SOURCE", PullSpec: "registry.example.com/src@sha256:abc123"},
+			},
+			expectedEnv: []coreapi.EnvVar{{Name: "SOURCE", Value: "registry.example.com/src@sha256:abc123"}},
+		},
+		{
+			name: "repeated dependencies get separate mounts and env-only dependencies get none",
+			dependencies: []api.StepDependency{
+				{Name: "src", Env: "SOURCE", PullSpec: "registry.example.com/src@sha256:abc123"},
+				{Name: "stable:installer", Env: "INSTALLER", PullSpec: "registry.example.com/installer@sha256:def456", MountPath: "/opt/installer"},
+				{Name: "stable:installer", Env: "TOOLS", PullSpec: "registry.example.com/tools:latest", MountPath: "/opt//tools/."},
+			},
+			expectedEnv: []coreapi.EnvVar{
+				{Name: "SOURCE", Value: "registry.example.com/src@sha256:abc123"},
+				{Name: "INSTALLER", Value: "registry.example.com/installer@sha256:def456"},
+				{Name: "TOOLS", Value: "registry.example.com/tools:latest"},
+			},
+			expectedVolumes: []coreapi.Volume{
+				{
+					Name: "dependency-0",
+					VolumeSource: coreapi.VolumeSource{Image: &coreapi.ImageVolumeSource{
+						Reference:  "registry.example.com/installer@sha256:def456",
+						PullPolicy: coreapi.PullIfNotPresent,
+					}},
+				},
+				{
+					Name: "dependency-1",
+					VolumeSource: coreapi.VolumeSource{Image: &coreapi.ImageVolumeSource{
+						Reference: "registry.example.com/tools:latest", PullPolicy: coreapi.PullAlways,
+					}},
+				},
+			},
+			expectedMounts: []coreapi.VolumeMount{
+				{Name: "dependency-0", MountPath: "/opt/installer", ReadOnly: true},
+				{Name: "dependency-1", MountPath: "/opt/tools", ReadOnly: true},
+			},
+		},
+		{
+			name:         "image stream dependency resolves the same digest for env and volume",
+			dependencies: []api.StepDependency{{Name: "stable:installer", Env: "INSTALLER", MountPath: "/opt/installer"}},
+			imageStream: &imagev1.ImageStream{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "stable"},
+				Status: imagev1.ImageStreamStatus{
+					PublicDockerImageRepository: "registry.example.com/stable",
+					Tags:                        []imagev1.NamedTagEventList{{Tag: "installer", Items: []imagev1.TagEvent{{Image: "sha256:def456"}}}},
+				},
+			},
+			expectedEnv: []coreapi.EnvVar{{Name: "INSTALLER", Value: "registry.example.com/stable@sha256:def456"}},
+			expectedVolumes: []coreapi.Volume{{
+				Name: "dependency-0",
+				VolumeSource: coreapi.VolumeSource{Image: &coreapi.ImageVolumeSource{
+					Reference: "registry.example.com/stable@sha256:def456", PullPolicy: coreapi.PullIfNotPresent,
+				}},
+			}},
+			expectedMounts: []coreapi.VolumeMount{{Name: "dependency-0", MountPath: "/opt/installer", ReadOnly: true}},
+		},
+		{
+			name:         "mutable pull spec is refreshed and existing credential volume name is avoided",
+			dependencies: []api.StepDependency{{Name: "installer", Env: "INSTALLER", PullSpec: "registry.example.com/installer:latest", MountPath: "/opt/installer"}},
+			credentials:  []api.CredentialReference{{Namespace: "dependency", Name: "0", MountPath: "/credentials"}},
+			expectedEnv:  []coreapi.EnvVar{{Name: "INSTALLER", Value: "registry.example.com/installer:latest"}},
+			expectedVolumes: []coreapi.Volume{{
+				Name: "dependency-1",
+				VolumeSource: coreapi.VolumeSource{Image: &coreapi.ImageVolumeSource{
+					Reference: "registry.example.com/installer:latest", PullPolicy: coreapi.PullAlways,
+				}},
+			}},
+			expectedMounts: []coreapi.VolumeMount{{Name: "dependency-1", MountPath: "/opt/installer", ReadOnly: true}},
+		},
+		{
+			name:         "existing built-in environment precedence is preserved",
+			dependencies: []api.StepDependency{{Name: "src", Env: SecretMountEnv, PullSpec: "registry.example.com/src:latest"}},
+			expectedEnv: []coreapi.EnvVar{
+				{Name: SecretMountEnv, Value: "registry.example.com/src:latest"},
+				{Name: SecretMountEnv, Value: SecretMountPath},
+			},
+		},
+		{
+			name:          "image resolution error retains the underlying cause",
+			dependencies:  []api.StepDependency{{Name: "stable:installer", Env: "INSTALLER", MountPath: "/opt/installer"}},
+			expectedError: `could not retrieve output imagestream: imagestreams.image.openshift.io "stable" not found`,
+		},
+		{
+			name:          "dependency cannot hide a built-in mount",
+			dependencies:  []api.StepDependency{{Name: "installer", Env: "INSTALLER", PullSpec: "registry.example.com/installer:latest", MountPath: "/alabama/"}},
+			expectedError: `overlaps volume "home" mounted at "/alabama"`,
+		},
+		{
+			name:          "dependency cannot nest under a credential mount",
+			dependencies:  []api.StepDependency{{Name: "installer", Env: "INSTALLER", PullSpec: "registry.example.com/installer:latest", MountPath: "/credentials/a..b"}},
+			credentials:   []api.CredentialReference{{Namespace: "ns", Name: "secret", MountPath: "/credentials"}},
+			expectedError: `overlaps volume "ns-secret" mounted at "/credentials"`,
+		},
+		{
+			name:          "dependency cannot hide a credential mount under its path",
+			dependencies:  []api.StepDependency{{Name: "installer", Env: "INSTALLER", PullSpec: "registry.example.com/installer:latest", MountPath: "/credentials"}},
+			credentials:   []api.CredentialReference{{Namespace: "ns", Name: "secret", MountPath: "/credentials/token"}},
+			expectedError: `overlaps volume "ns-secret" mounted at "/credentials/token"`,
+		},
+		{
+			name:          "dependency cannot occupy the service account token mount",
+			dependencies:  []api.StepDependency{{Name: "src", Env: "SOURCE", PullSpec: "registry.example.com/src:latest", MountPath: "/var/run/secrets/kubernetes.io//serviceaccount/."}},
+			expectedError: `overlaps the service account token mount at "/var/run/secrets/kubernetes.io/serviceaccount"`,
+		},
+		{
+			name:          "dependency cannot mount above the service account token mount",
+			dependencies:  []api.StepDependency{{Name: "src", Env: "SOURCE", PullSpec: "registry.example.com/src:latest", MountPath: "/var/run/secrets/kubernetes.io"}},
+			expectedError: `overlaps the service account token mount at "/var/run/secrets/kubernetes.io/serviceaccount"`,
+		},
+		{
+			name:         "service account token path is available when token automount is disabled",
+			noKubeconfig: true,
+			dependencies: []api.StepDependency{{Name: "src", Env: "SOURCE", PullSpec: "registry.example.com/src:latest", MountPath: "/var/run/secrets/kubernetes.io/serviceaccount"}},
+			expectedEnv:  []coreapi.EnvVar{{Name: "SOURCE", Value: "registry.example.com/src:latest"}},
+			expectedVolumes: []coreapi.Volume{{
+				Name: "dependency-0",
+				VolumeSource: coreapi.VolumeSource{Image: &coreapi.ImageVolumeSource{
+					Reference: "registry.example.com/src:latest", PullPolicy: coreapi.PullAlways,
+				}},
+			}},
+			expectedMounts: []coreapi.VolumeMount{{Name: "dependency-0", MountPath: "/var/run/secrets/kubernetes.io/serviceaccount", ReadOnly: true}},
+		},
+	}
+
+	scheme := runtime.NewScheme()
+	if err := imagev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			step := api.LiteralTestStep{
+				As:           "test",
+				From:         "src",
+				Dependencies: tc.dependencies,
+				Credentials:  tc.credentials,
+				NoKubeconfig: ptr.To(tc.noKubeconfig),
+			}
+			js := jobSpec()
+			js.SetNamespace("ns")
+			clientBuilder := fakectrlruntimeclient.NewClientBuilder().WithScheme(scheme)
+			if tc.imageStream != nil {
+				clientBuilder.WithObjects(tc.imageStream)
+			}
+			client := &testhelper_kube.FakePodClient{FakePodExecutor: &testhelper_kube.FakePodExecutor{
+				LoggingClient: loggingclient.New(clientBuilder.Build(), nil),
+			}}
+			s := &multiStageTestStep{name: "test", config: &api.ReleaseBuildConfiguration{}, jobSpec: &js, client: client}
+			pods, _, err := s.generatePods([]api.LiteralTestStep{step}, nil, nil, nil, nil)
+			if tc.expectedError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.expectedError) {
+					t.Fatalf("expected error containing %q, got %v", tc.expectedError, err)
+				}
+				if len(pods) != 0 {
+					t.Fatal("generated a pod for an invalid dependency")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(pods) != 1 {
+				t.Fatalf("expected one pod, got %d", len(pods))
+			}
+			pod := &pods[0]
+			var volumes []coreapi.Volume
+			volumeNames := sets.New[string]()
+			imageVolumeNames := sets.New[string]()
+			for _, volume := range pod.Spec.Volumes {
+				if volumeNames.Has(volume.Name) {
+					t.Errorf("duplicate volume name %q", volume.Name)
+				}
+				volumeNames.Insert(volume.Name)
+				if volume.Image != nil {
+					imageVolumeNames.Insert(volume.Name)
+					volumes = append(volumes, volume)
+				}
+			}
+			var mounts []coreapi.VolumeMount
+			for _, mount := range pod.Spec.Containers[0].VolumeMounts {
+				if imageVolumeNames.Has(mount.Name) {
+					mounts = append(mounts, mount)
+				}
+			}
+			var env []coreapi.EnvVar
+			expectedEnvNames := sets.New[string]()
+			for _, expected := range tc.expectedEnv {
+				expectedEnvNames.Insert(expected.Name)
+			}
+			for _, actual := range pod.Spec.Containers[0].Env {
+				if expectedEnvNames.Has(actual.Name) {
+					env = append(env, actual)
+				}
+			}
+			if diff := cmp.Diff(tc.expectedEnv, env); diff != "" {
+				t.Errorf("unexpected dependency env (-want +got): %s", diff)
+			}
+			if diff := cmp.Diff(tc.expectedVolumes, volumes); diff != "" {
+				t.Errorf("unexpected image volumes (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tc.expectedMounts, mounts); diff != "" {
+				t.Errorf("unexpected image volume mounts (-want +got):\n%s", diff)
+			}
 		})
 	}
 }

@@ -159,7 +159,7 @@ func (o *options) generateJobsFromConfig(source string, configSpec cioperatorapi
 	orgRepo := fmt.Sprintf("%s/%s", info.Org, info.Repo)
 	logrus.Infof("Generating jobs for %s@%s", orgRepo, info.Branch)
 
-	generated, err := resolveAndGenerate(o.resolver, &configSpec, &info)
+	generated, err := prowgen.ResolveAndGenerateJobs(o.resolver, &configSpec, &info)
 	if err != nil {
 		return fmt.Errorf("failed to generate jobs for %s@%s: %w", orgRepo, info.Branch, err)
 	}
@@ -167,27 +167,6 @@ func (o *options) generateJobsFromConfig(source string, configSpec cioperatorapi
 		return fmt.Errorf("failed to write jobs for %s@%s: %w", orgRepo, info.Branch, err)
 	}
 	return nil
-}
-
-func resolveAndGenerate(resolver registry.Resolver, configSpec *cioperatorapi.ReleaseBuildConfiguration, info *cioperatorapi.Metadata) (*prowconfig.JobConfig, error) {
-	var clusterProfileResolver func(name string) (*cioperatorapi.ClusterProfile, error) = func(name string) (*cioperatorapi.ClusterProfile, error) {
-		return nil, fmt.Errorf("cluster profile resolver not available")
-	}
-	if resolver != nil {
-		resolved, err := registry.ResolveConfig(resolver, *configSpec)
-		if err != nil {
-			return nil, fmt.Errorf("failed to resolve configuration: %w", err)
-		}
-		configSpec = &resolved
-		clusterProfileResolver = func(name string) (*cioperatorapi.ClusterProfile, error) {
-			cp, err := resolver.ResolveClusterProfile(name)
-			if err != nil {
-				return nil, err
-			}
-			return &cp, nil
-		}
-	}
-	return prowgen.GenerateJobs(configSpec, info, clusterProfileResolver)
 }
 
 // generateJobsToDir generates prow job configuration into the dir provided by
@@ -220,7 +199,7 @@ func generateJobs(resolver registry.Resolver, skip func(orgRepo, branch string) 
 			return nil
 		}
 
-		generated, err := resolveAndGenerate(resolver, configSpec, &info.Metadata)
+		generated, err := prowgen.ResolveAndGenerateJobs(resolver, configSpec, &info.Metadata)
 		if err != nil {
 			return err
 		}

@@ -48,13 +48,6 @@ func GetChangedCiopConfigs(masterConfig, prConfig config.DataByFilename, logger 
 		oldConfig, ok := masterConfig[filename]
 		jobs := sets.New[string]()
 
-		// new ciop config
-		if !ok {
-			configs[filename] = newConfig
-			logger.WithField(logCiopConfig, filename).Info(newCiopConfigMsg)
-			continue
-		}
-
 		withoutTests := func(in cioperatorapi.ReleaseBuildConfiguration) cioperatorapi.ReleaseBuildConfiguration {
 			var out cioperatorapi.ReleaseBuildConfiguration
 			if err := deepcopy.Copy(&out, &in); err != nil {
@@ -65,13 +58,16 @@ func GetChangedCiopConfigs(masterConfig, prConfig config.DataByFilename, logger 
 			return out
 		}
 
-		if diff := cmp.Diff(withoutTests(oldConfig.Configuration), withoutTests(newConfig.Configuration),
+		wholeConfigChanged := !ok || cmp.Diff(withoutTests(oldConfig.Configuration), withoutTests(newConfig.Configuration),
 			cmpopts.IgnoreUnexported(api.ProjectDirectoryImageBuildStepConfiguration{}),
-			cmpopts.IgnoreUnexported(prowconfig.Retry{}),
-		); diff != "" {
-			logger.WithField(logCiopConfig, filename).Info(changedCiopConfigMsg)
+			cmpopts.IgnoreUnexported(prowconfig.Retry{})) != ""
+		if wholeConfigChanged {
+			message := changedCiopConfigMsg
+			if !ok {
+				message = newCiopConfigMsg
+			}
+			logger.WithField(logCiopConfig, filename).Info(message)
 			configs[filename] = newConfig
-			continue
 		}
 
 		oldTests := getTestsByName(oldConfig.Configuration.Tests)
@@ -79,27 +75,18 @@ func GetChangedCiopConfigs(masterConfig, prConfig config.DataByFilename, logger 
 
 		for as, test := range newTests {
 			oldTest := oldTests[as]
-			if !equalities.DeepEqual(oldTest, test) {
+			if wholeConfigChanged || !equalities.DeepEqual(oldTest, test) {
 				testLogger := logger.WithField(logCiopConfig, filename)
-				testLogger.Info(changedCiopConfigMsg)
-				configs[filename] = newConfig
+				if !wholeConfigChanged {
+					testLogger.Info(changedCiopConfigMsg)
+					configs[filename] = newConfig
+					jobs.Insert(as)
+				}
 
 				if test.RestrictNetworkAccess != nil && !*test.RestrictNetworkAccess {
 					testLogger.Debug("test configuration has 'restrict_network_access' set to false")
-					prefix := jobconfig.PresubmitPrefix
-					if test.IsPeriodic() {
-						prefix = jobconfig.PeriodicPrefix
-					}
-					baseName := newConfig.Info.JobName(prefix, as)
-					if test.ShardCount != nil && *test.ShardCount > 1 {
-						for i := 1; i <= *test.ShardCount; i++ {
-							restrictNetworkAccessFalseJobs = append(restrictNetworkAccessFalseJobs, fmt.Sprintf("%s-%dof%d", baseName, i, *test.ShardCount))
-						}
-					} else {
-						restrictNetworkAccessFalseJobs = append(restrictNetworkAccessFalseJobs, baseName)
-					}
+					restrictNetworkAccessFalseJobs = appendUnrestrictedJobNames(restrictNetworkAccessFalseJobs, newConfig.Info.Metadata, test)
 				}
-				jobs.Insert(as)
 			}
 		}
 
@@ -108,6 +95,27 @@ func GetChangedCiopConfigs(masterConfig, prConfig config.DataByFilename, logger 
 		}
 	}
 	return
+}
+
+func appendUnrestrictedJobNames(names []string, metadata api.Metadata, test api.TestStepConfiguration) []string {
+	var prefixes []string
+	if test.IsPeriodic() {
+		prefixes = append(prefixes, jobconfig.PeriodicPrefix)
+	}
+	if !test.IsPeriodic() || test.Presubmit {
+		prefixes = append(prefixes, jobconfig.PresubmitPrefix)
+	}
+	for _, prefix := range prefixes {
+		baseName := metadata.JobName(prefix, test.As)
+		if test.ShardCount == nil || *test.ShardCount <= 1 {
+			names = append(names, baseName)
+			continue
+		}
+		for i := 1; i <= *test.ShardCount; i++ {
+			names = append(names, fmt.Sprintf("%s-%dof%d", baseName, i, *test.ShardCount))
+		}
+	}
+	return names
 }
 
 // GetChangedPresubmits returns a mapping of repo to presubmits to execute.
@@ -203,7 +211,7 @@ func GetJobsForCiopConfigs(prowConfig *prowconfig.Config, ciopConfigs config.Dat
 		if !strings.HasPrefix(job.Name, prefix) {
 			return true
 		}
-		testName := strings.TrimPrefix(job.Name, prefix)
+		testName := api.ShardSuffix.ReplaceAllString(strings.TrimPrefix(job.Name, prefix), "")
 
 		affectedJob, ok := affectedJobs[cfgFile]
 		if ok && !affectedJob.Has(testName) {

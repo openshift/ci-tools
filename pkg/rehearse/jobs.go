@@ -453,6 +453,28 @@ func VariantFromLabels(labels map[string]string) string {
 	return variant
 }
 
+// periodicMetadata identifies the CI configuration used by a periodic.
+func periodicMetadata(job *prowconfig.Periodic) api.Metadata {
+	metadata := api.Metadata{Variant: VariantFromLabels(job.Labels)}
+	if len(job.ExtraRefs) != 0 {
+		metadata.Org = job.ExtraRefs[0].Org
+		metadata.Repo = job.ExtraRefs[0].Repo
+		metadata.Branch = job.ExtraRefs[0].BaseRef
+	}
+	return metadata
+}
+
+// presubmitMetadata identifies the CI configuration used by a presubmit.
+func presubmitMetadata(orgRepo string, job *prowconfig.Presubmit) api.Metadata {
+	org, repo, _ := strings.Cut(orgRepo, "/")
+	return api.Metadata{
+		Org:     org,
+		Repo:    repo,
+		Branch:  BranchFromRegexes(job.Branches),
+		Variant: VariantFromLabels(job.Labels),
+	}
+}
+
 // ConfigurePeriodicRehearsals adds the required configuration for the periodics to be rehearsed.
 func (jc *JobConfigurer) ConfigurePeriodicRehearsals(periodics config.Periodics) (apihelper.ImageStreamTagMap, []prowconfig.Periodic, error) {
 	var rehearsals []prowconfig.Periodic
@@ -460,14 +482,7 @@ func (jc *JobConfigurer) ConfigurePeriodicRehearsals(periodics config.Periodics)
 
 	for _, job := range periodics {
 		jobLogger := jc.logger.WithField("target-job", job.Name)
-		metadata := api.Metadata{
-			Variant: VariantFromLabels(job.Labels),
-		}
-		if len(job.ExtraRefs) != 0 {
-			metadata.Org = job.ExtraRefs[0].Org
-			metadata.Repo = job.ExtraRefs[0].Repo
-			metadata.Branch = job.ExtraRefs[0].BaseRef
-		}
+		metadata := periodicMetadata(&job)
 		jc.configureDecorationConfig(&job.JobBase, metadata)
 		testname := metadata.TestNameFromJobName(job.Name, jobconfig.PeriodicPrefix)
 		imageStreamTags, err := jc.configureJobSpec(job.Spec, metadata, testname, job.Name, jc.logger.WithField("name", job.Name))
@@ -491,23 +506,15 @@ func (jc *JobConfigurer) ConfigurePresubmitRehearsals(presubmits config.Presubmi
 	allImageStreamTags := apihelper.ImageStreamTagMap{}
 
 	for orgrepo, jobs := range presubmits {
-		splitOrgRepo := strings.Split(orgrepo, "/")
-		if len(splitOrgRepo) != 2 {
-			jc.logger.WithError(fmt.Errorf("failed to identify org and repo from string %s", orgrepo)).Warn("Failed to inline ci-operator-config into rehearsal presubmit job")
-		}
-
 		for _, job := range jobs {
 			jobLogger := jc.logger.WithFields(logrus.Fields{"target-repo": orgrepo, "target-job": job.Name})
-			branch := BranchFromRegexes(job.Branches)
-			if branch == "" {
+			metadata := presubmitMetadata(orgrepo, &job)
+			if metadata.Org == "" || metadata.Repo == "" || strings.Contains(metadata.Repo, "/") {
+				return nil, nil, fmt.Errorf("failed to identify org and repo from %q", orgrepo)
+			}
+			if metadata.Branch == "" {
 				jobLogger.Warn("failed to extract a simple branch name for a presubmit")
 				continue
-			}
-			metadata := api.Metadata{
-				Org:     splitOrgRepo[0],
-				Repo:    splitOrgRepo[1],
-				Branch:  branch,
-				Variant: VariantFromLabels(job.Labels),
 			}
 			jc.configureDecorationConfig(&job.JobBase, metadata)
 

@@ -168,8 +168,7 @@ func (s *assembleReleaseStep) run(ctx context.Context) error {
 		}
 		prefix = configName
 	}
-	now := time.Now().UTC().Truncate(time.Second)
-	version := fmt.Sprintf("%s-%s-test-%s-%s", prefix, now.Format("2006-01-02-150405"), s.jobSpec.Namespace(), s.name)
+	version := assembleReleaseVersion(prefix, s.name, s.jobSpec.Namespace(), time.Now())
 
 	destination := fmt.Sprintf("%s:%s", releaseImageStreamRepo, s.name)
 	logrus.Infof("Creating release image %s.", destination)
@@ -299,6 +298,13 @@ func AssembleReleaseStep(name, nodeName string, config *api.ReleaseTagConfigurat
 		jobSpec:   jobSpec,
 		secret:    pullSecret,
 	}
+}
+
+// assembleReleaseVersion returns the version baked into a payload assembled by ci-operator.
+func assembleReleaseVersion(prefix, name, namespace string, now time.Time) string {
+	timestamp := now.UTC().Format("2006-01-02-150405")
+	// Separate the timestamp so SemVer compares the entire release name first.
+	return fmt.Sprintf("%s-%s.%s-test-%s", prefix, name, timestamp, namespace)
 }
 
 func assembleReleaseVersionPrefix(config *api.ReleaseTagConfiguration) string {

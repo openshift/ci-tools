@@ -1,6 +1,8 @@
 package bumper_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -157,5 +159,62 @@ func TestBumpReleaseControllerConfig(t *testing.T) {
 				t.Errorf("Unexpected changes '%s'", diff)
 			}
 		})
+	}
+}
+
+func TestReleaseControllerConfigBumperGetFiles(t *testing.T) {
+	// The _releases collection must include the SCOS configs
+	// (release-okd-scos-<version>-*.json) like the ocp and okd ones, so
+	// the pre-phase generation covers them; files of other releases stay
+	// excluded.
+	dir := t.TempDir()
+	files := []string{
+		"release-ocp-5.2.json",
+		"release-ocp-5.2-ci.json",
+		"release-okd-5.2.json",
+		"release-okd-scos-5.2.art.json",
+		"release-okd-scos-5.2.art-arm64.json",
+		"release-okd-scos-5.2.ci.json",
+		"release-okd-scos-5.2.ci-arm64.json",
+		"release-okd-scos-5.20-ci.json",
+		"release-ocp-5.1.json",
+		"release-okd-scos-5.1.json",
+		"README.md",
+	}
+	for _, name := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := bumper.NewReleaseControllerConfigBumper("5.2", dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	got, err := b.GetFiles()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var names []string
+	for _, file := range got {
+		names = append(names, filepath.Base(file))
+	}
+	want := []string{
+		"release-ocp-5.2-ci.json",
+		"release-ocp-5.2.json",
+		"release-okd-5.2.json",
+		"release-okd-scos-5.2.art-arm64.json",
+		"release-okd-scos-5.2.art.json",
+		"release-okd-scos-5.2.ci-arm64.json",
+		"release-okd-scos-5.2.ci.json",
+	}
+	if diff := cmp.Diff(want, names); diff != "" {
+		t.Errorf("unexpected files (-want +got):\n%s", diff)
+	}
+	bumped, err := b.BumpFilename("release-okd-scos-5.2.ci.json", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if filepath.Base(bumped) != "release-okd-scos-5.3.ci.json" {
+		t.Errorf("bumped filename = %s, expected the SCOS config bumped to 5.3", bumped)
 	}
 }

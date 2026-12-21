@@ -22,7 +22,10 @@ import (
 type PRCreationOptions struct {
 	SelfApprove         bool
 	PRSourceMode        string
+	PRSourceBranch      string
 	GitHubSignedCommits bool
+	// CreateOnly refuses to reuse an existing PR or source ref in signed mode.
+	CreateOnly bool
 	flagutil.GitHubOptions
 	GithubClient github.Client
 }
@@ -37,11 +40,16 @@ type upsertContext struct {
 func (o *PRCreationOptions) AddFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&o.SelfApprove, "self-approve", false, "If the created PR should be self-approved by adding the lgtm+approved labels")
 	fs.StringVar(&o.PRSourceMode, "pr-source-mode", "fork", "How to push PR source: fork or branch")
+	fs.StringVar(&o.PRSourceBranch, "pr-source-branch", "", "Name of the git source branch to push the changes to; empty derives it from the PR title")
 	fs.BoolVar(&o.GitHubSignedCommits, "github-signed-commits", false, "Create verified commits through the GitHub API (requires App auth and --pr-source-mode=branch)")
+	fs.BoolVar(&o.CreateOnly, "create-only", false, "Do not update existing PRs or source refs (requires --github-signed-commits)")
 	o.GitHubOptions.AddFlags(fs)
 }
 
 func (o *PRCreationOptions) Finalize() error {
+	if o.CreateOnly && !o.GitHubSignedCommits {
+		return fmt.Errorf("--create-only requires --github-signed-commits")
+	}
 	if o.GitHubSignedCommits && (o.PRSourceMode != "branch" || o.AppID == "") {
 		return fmt.Errorf("--github-signed-commits requires --pr-source-mode=branch and GitHub App authentication")
 	}
@@ -156,6 +164,16 @@ func branchNameFromTitle(title string) string {
 	return name
 }
 
+// sourceBranchName returns the git source branch the PR changes are pushed
+// to: the explicit --pr-source-branch when set, else the name derived from
+// the given title.
+func (o *PRCreationOptions) sourceBranchName(title string) string {
+	if o.PRSourceBranch != "" {
+		return o.PRSourceBranch
+	}
+	return branchNameFromTitle(title)
+}
+
 // commitMessage returns the appropriate commit message, preferring the explicit
 // git commit message over the PR body.
 func commitMessage(prBody, gitCommitMessage string) string {
@@ -207,7 +225,7 @@ func (o *PRCreationOptions) prepareUpsert(localSourceDir, prTitle, sourceBranchT
 
 	ctx := &upsertContext{
 		username:         username,
-		sourceBranchName: branchNameFromTitle(sourceBranchTitle),
+		sourceBranchName: o.sourceBranchName(sourceBranchTitle),
 		stdout:           bumper.HideSecretsWriter{Delegate: os.Stdout, Censor: secret.Censor},
 		stderr:           bumper.HideSecretsWriter{Delegate: os.Stderr, Censor: secret.Censor},
 	}
@@ -268,7 +286,7 @@ func (o *PRCreationOptions) upsertWithPAT(localSourceDir, org, repo, branch, prT
 	}
 
 	head := ctx.username + ":" + ctx.sourceBranchName
-	return o.ensurePR(org, repo, branch, prTitle, head, ctx.sourceBranchName, false, prArgs)
+	return o.ensurePR(o.checkedPRClient(org, branch, ctx.sourceBranchName, false), org, repo, branch, prTitle, head, ctx.sourceBranchName, prArgs)
 }
 
 // upsertWithAppAuth commits the local changes, pushes the branch directly to
@@ -286,13 +304,29 @@ func (o *PRCreationOptions) upsertWithAppAuth(localSourceDir, org, repo, branch,
 	}
 
 	if o.GitHubSignedCommits {
-		if err := publishSignedCommit(o.GithubClient, org, repo, ctx.sourceBranchName, prTitle, commitMessage(prArgs.prBody, prArgs.gitCommitMessage)); err != nil {
+		var existing *github.PullRequest
+		if !o.CreateOnly && !prArgs.skipPRCreation {
+			pulls, err := o.GithubClient.GetPullRequests(org, repo)
+			if err != nil {
+				return fmt.Errorf("list open PRs before signed publication: %w", err)
+			}
+			username := strings.TrimSuffix(ctx.username, "[bot]") + "[bot]"
+			existing, err = signedUpsertPR(pulls, org+"/"+repo, ctx.sourceBranchName, branch, username)
+			if err != nil {
+				return err
+			}
+		}
+		if err := publishSignedCommit(o.GithubClient, org, repo, ctx.sourceBranchName, existing, prTitle, commitMessage(prArgs.prBody, prArgs.gitCommitMessage)); err != nil {
 			return fmt.Errorf("failed to publish GitHub-signed commit: %w", err)
 		}
 		if prArgs.skipPRCreation {
 			return nil
 		}
-		return o.ensurePR(org, repo, branch, prTitle, ctx.sourceBranchName, ctx.sourceBranchName, true, prArgs)
+		client := &checkedPRClient{Client: o.GithubClient, base: branch, head: ctx.sourceBranchName, selected: true}
+		if existing != nil {
+			client.number = existing.Number
+		}
+		return o.ensurePR(client, org, repo, branch, prTitle, ctx.sourceBranchName, ctx.sourceBranchName, prArgs)
 	}
 
 	// Create branch, stage, and commit locally
@@ -340,13 +374,68 @@ func (o *PRCreationOptions) upsertWithAppAuth(localSourceDir, org, repo, branch,
 	}
 
 	// For same-repo PRs, head is just the branch name (no user: prefix)
-	return o.ensurePR(org, repo, branch, prTitle, ctx.sourceBranchName, ctx.sourceBranchName, true, prArgs)
+	return o.ensurePR(o.checkedPRClient(org, branch, ctx.sourceBranchName, true), org, repo, branch, prTitle, ctx.sourceBranchName, ctx.sourceBranchName, prArgs)
+}
+
+// signedUpsertPR returns an open PR that proves ownership of the source ref.
+func signedUpsertPR(pulls []github.PullRequest, repository, head, base, username string) (*github.PullRequest, error) {
+	var existing *github.PullRequest
+	for _, pr := range pulls {
+		if pr.Head.Ref != head || !strings.EqualFold(pr.Head.Repo.FullName, repository) {
+			continue
+		}
+		if pr.Base.Ref != base {
+			return nil, fmt.Errorf("PR #%d for source branch %s targets base %s, not %s", pr.Number, head, pr.Base.Ref, base)
+		}
+		if existing != nil || !strings.EqualFold(pr.User.Login, username) || pr.Head.SHA == "" {
+			return nil, fmt.Errorf("cannot establish ownership of source branch %s from PR #%d", head, pr.Number)
+		}
+		existing = &pr
+	}
+	return existing, nil
+}
+
+// checkedPRClient validates the identity immediately before Prow updates a PR.
+// Signed publication pins the earlier REST selection and never searches by head again.
+type checkedPRClient struct {
+	github.Client
+	base, head string
+	selected   bool
+	number     int
+}
+
+// checkedPRClient wraps unsigned PR discovery without changing its search semantics.
+func (o *PRCreationOptions) checkedPRClient(org, base, head string, appAuth bool) *checkedPRClient {
+	return &checkedPRClient{Client: &orgclient.OrgAwareClient{Client: o.GithubClient, Org: org, IsAppAuth: appAuth}, base: base, head: head}
+}
+
+// FindIssues returns the pinned signed PR or delegates unsigned discovery.
+func (c *checkedPRClient) FindIssues(query, sort string, asc bool) ([]github.Issue, error) {
+	if !c.selected {
+		return c.Client.FindIssues(query, sort, asc)
+	}
+	if c.number == 0 {
+		return nil, nil
+	}
+	return []github.Issue{{Number: c.number}}, nil
+}
+
+// UpdatePullRequest refuses to update a PR against the wrong head or base.
+func (c *checkedPRClient) UpdatePullRequest(org, repo string, number int, title, body *string, open *bool, base *string, allowMods *bool) error {
+	pr, err := c.GetPullRequest(org, repo, number)
+	if err != nil {
+		return fmt.Errorf("verify PR #%d identity: %w", number, err)
+	}
+	if pr.Head.Ref != c.head || pr.Base.Ref != c.base {
+		return fmt.Errorf("PR #%d has head %s and base %s, expected head %s and base %s", number, pr.Head.Ref, pr.Base.Ref, c.head, c.base)
+	}
+	return c.Client.UpdatePullRequest(org, repo, number, title, body, open, base, allowMods)
 }
 
 // ensurePR creates or updates the pull request and applies labels.
 // head is the full head ref (e.g. "user:branch" for cross-repo, or "branch" for same-repo).
 // headBranch is the bare branch name used for label/update operations.
-func (o *PRCreationOptions) ensurePR(org, repo, branch, prTitle, head, headBranch string, isAppAuth bool, prArgs *PrOptions) error {
+func (o *PRCreationOptions) ensurePR(prClient github.Client, org, repo, branch, prTitle, head, headBranch string, prArgs *PrOptions) error {
 	labelsToAdd := prArgs.additionalLabels
 	if o.SelfApprove {
 		logrus.Infof("Self-approving PR by adding the %q and %q labels", labels.Approved, labels.LGTM)
@@ -354,10 +443,6 @@ func (o *PRCreationOptions) ensurePR(org, repo, branch, prTitle, head, headBranc
 	}
 
 	prBody := prArgs.prBody + formatAssigneeCC(prArgs.prAssignee)
-
-	// Wrap the client so FindIssues routes through FindIssuesWithOrg,
-	// which is required for GitHub App auth.
-	prClient := github.Client(&orgclient.OrgAwareClient{Client: o.GithubClient, Org: org, IsAppAuth: isAppAuth})
 
 	return bumper.UpdatePullRequestWithLabels(
 		prClient, org, repo, prTitle, prBody,

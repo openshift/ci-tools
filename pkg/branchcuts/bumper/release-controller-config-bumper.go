@@ -14,7 +14,10 @@ import (
 )
 
 const (
-	releaseControllerConfigRegexPatternFormat = `(release-ocp-%s|release-okd-%s).*\.json`
+	// releaseControllerConfigRegexPatternFormat matches the _releases
+	// configs of one release, including the SCOS ones
+	// (release-okd-scos-<version>), which are generated like the others.
+	releaseControllerConfigRegexPatternFormat = `^release-(ocp|okd|okd-scos)-%s([^0-9].*)?\.json$`
 	jsonIndent                                = "  "
 )
 
@@ -32,7 +35,7 @@ func NewReleaseControllerConfigBumper(ocpVer, jobsDir string) (*ReleaseControlle
 		return nil, fmt.Errorf("parse release: %w", err)
 	}
 	mmRegexp := fmt.Sprintf("%d\\.%d", mm.Major, mm.Minor)
-	getFilesRegexp := regexp.MustCompile(fmt.Sprintf(releaseControllerConfigRegexPatternFormat, mmRegexp, mmRegexp))
+	getFilesRegexp := regexp.MustCompile(fmt.Sprintf(releaseControllerConfigRegexPatternFormat, mmRegexp))
 	return &ReleaseControllerConfigBumper{
 		mm,
 		getFilesRegexp,

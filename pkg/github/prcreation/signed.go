@@ -12,6 +12,8 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"sigs.k8s.io/prow/pkg/github"
+
+	"github.com/openshift/ci-tools/pkg/branchingorchestrator"
 )
 
 // CreateCommitOnBranchInput is defined locally because the pinned githubv4
@@ -68,16 +70,63 @@ type signedCommitClient interface {
 	UpdateRef(string, string, string, string, bool) error
 	DeleteRef(string, string, string) error
 	GetRef(string, string, string) (string, error)
+	GetPullRequest(string, string, int) (*github.PullRequest, error)
 	MutateWithGitHubAppsSupport(context.Context, any, githubql.Input, map[string]any, string) error
 }
 
 // gitOutput reads repository data without invoking a shell.
 func gitOutput(args ...string) ([]byte, error) {
-	output, err := exec.Command("git", args...).Output()
+	cmd := exec.Command("git", args...)
+	cmd.Env = (&branchingorchestrator.Workspace{}).GitEnv()
+	output, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("git %v failed: %w", args, err)
 	}
 	return output, nil
+}
+
+const (
+	// signedCommitMaxFiles bounds the number of changes in one GraphQL mutation.
+	signedCommitMaxFiles = 100
+	// signedCommitTargetBytes is the approximate encoded size budget for changes
+	// in one request. A file larger than the budget has to travel on its own.
+	signedCommitTargetBytes = 4 << 20
+)
+
+// signedCommitBatches splits large snapshots by file count and approximate
+// payload size, keeping deletions before additions across batch boundaries
+// so a directory can be replaced by a file, or vice versa.
+func signedCommitBatches(changes apiFileChanges) []apiFileChanges {
+	var batches []apiFileChanges
+	for len(changes.Additions)+len(changes.Deletions) > 0 {
+		count, size := 0, 0
+		for count < len(changes.Deletions) && count < signedCommitMaxFiles {
+			cost := 32 + 6*len(changes.Deletions[count].Path) // JSON framing and worst-case path escaping
+			if count > 0 && size+cost > signedCommitTargetBytes {
+				break
+			}
+			count++
+			size += cost
+		}
+		batch := apiFileChanges{Deletions: changes.Deletions[:count]}
+		changes.Deletions = changes.Deletions[count:]
+		if len(changes.Deletions) == 0 {
+			added := 0
+			for added < len(changes.Additions) && count+added < signedCommitMaxFiles {
+				file := changes.Additions[added]
+				cost := 32 + 6*len(file.Path) + len(file.Contents)
+				if count+added > 0 && size+cost > signedCommitTargetBytes {
+					break
+				}
+				added++
+				size += cost
+			}
+			batch.Additions = changes.Additions[:added]
+			changes.Additions = changes.Additions[added:]
+		}
+		batches = append(batches, batch)
+	}
+	return batches
 }
 
 // stagedFileChanges reads blobs from the index, preserving binary contents and
@@ -122,7 +171,7 @@ func stagedFileChanges() (apiFileChanges, error) {
 }
 
 // publishSignedCommit stages generated files and publishes their snapshot through GitHub.
-func publishSignedCommit(client signedCommitClient, org, repo, branch, headline, body string) error {
+func publishSignedCommit(client signedCommitClient, org, repo, branch string, pinned *github.PullRequest, headline, body string) error {
 	if _, err := gitOutput("add", "-A"); err != nil {
 		return err
 	}
@@ -137,12 +186,12 @@ func publishSignedCommit(client signedCommitClient, org, repo, branch, headline,
 	if err != nil {
 		return err
 	}
-	return publishSignedChanges(client, org, repo, branch, strings.TrimSpace(string(base)), headline, body, changes)
+	return publishSignedChanges(client, org, repo, branch, pinned, strings.TrimSpace(string(base)), headline, body, changes)
 }
 
 // publishSignedChanges builds on the checked-out base, as the existing force-push implementation
 // does. Only replace the PR branch after GitHub returns a verified signature.
-func publishSignedChanges(client signedCommitClient, org, repo, branch, base, headline, body string, changes apiFileChanges) error {
+func publishSignedChanges(client signedCommitClient, org, repo, branch string, pinned *github.PullRequest, base, headline, body string, changes apiFileChanges) error {
 	suffix := make([]byte, 12)
 	if _, err := rand.Read(suffix); err != nil {
 		return fmt.Errorf("generate temporary branch name: %w", err)
@@ -157,23 +206,46 @@ func publishSignedChanges(client signedCommitClient, org, repo, branch, base, he
 		Branch:          committableBranch{RepositoryNameWithOwner: org + "/" + repo, RefName: temporary},
 		ExpectedHeadOid: base,
 		Message:         apiCommitMessage{Headline: headline, Body: body},
-		FileChanges:     changes,
 	}
-	mutation := signedCommitMutation{}
-	if err := client.MutateWithGitHubAppsSupport(context.Background(), &mutation, input, nil, org); err != nil {
-		return fmt.Errorf("create signed commit: %w", err)
-	}
-	commit := mutation.CreateCommitOnBranch.Commit
-	if commit.Oid == "" || commit.Signature == nil || !commit.Signature.IsValid {
-		return fmt.Errorf("GitHub did not return a verified signature; PR branch was not updated")
-	}
-	if _, err := client.GetRef(org, repo, "heads/"+branch); err != nil {
-		if !github.IsNotFound(err) {
-			return fmt.Errorf("get PR branch: %w", err)
+	// Chain and verify all batches on the temporary branch before publishing
+	// its final head, so a failed batch cannot expose a partial PR tree.
+	for i, batch := range signedCommitBatches(changes) {
+		input.FileChanges = batch
+		mutation := signedCommitMutation{}
+		if err := client.MutateWithGitHubAppsSupport(context.Background(), &mutation, input, nil, org); err != nil {
+			return fmt.Errorf("create signed commit %d: %w", i+1, err)
 		}
-		return client.CreateRef(org, repo, "refs/heads/"+branch, commit.Oid)
+		commit := mutation.CreateCommitOnBranch.Commit
+		if commit.Oid == "" || commit.Signature == nil || !commit.Signature.IsValid {
+			return fmt.Errorf("GitHub did not return a verified signature for commit %d; PR branch was not updated", i+1)
+		}
+		input.ExpectedHeadOid = commit.Oid
 	}
-	return client.UpdateRef(org, repo, "heads/"+branch, commit.Oid, true)
+	if pinned == nil {
+		// GitHub atomically rejects CreateRef if the branch already exists.
+		if err := client.CreateRef(org, repo, "refs/heads/"+branch, input.ExpectedHeadOid); err != nil {
+			return fmt.Errorf("create source ref refs/heads/%s (existing refs are not overwritten): %w", branch, err)
+		}
+		return nil
+	}
+	head, err := client.GetRef(org, repo, "heads/"+branch)
+	if err != nil {
+		return fmt.Errorf("get existing PR branch: %w", err)
+	}
+	if head != pinned.Head.SHA {
+		return fmt.Errorf("source branch %s advanced since the PR lookup; refusing to replace it", branch)
+	}
+	pr, err := client.GetPullRequest(org, repo, pinned.Number)
+	if err != nil {
+		return fmt.Errorf("verify PR #%d before updating the source ref: %w", pinned.Number, err)
+	}
+	if pr == nil || pr.State != "open" || pr.Merged {
+		return fmt.Errorf("PR #%d is no longer open; rerun to reconcile its state", pinned.Number)
+	}
+	if pr.Head.Ref != pinned.Head.Ref || pr.Base.Ref != pinned.Base.Ref || pr.Head.SHA != pinned.Head.SHA {
+		return fmt.Errorf("PR #%d changed since the PR lookup; refusing to replace source branch %s", pinned.Number, branch)
+	}
+	return client.UpdateRef(org, repo, "heads/"+branch, input.ExpectedHeadOid, true)
 }
 
 // deleteSigningBranch reports cleanup failures without changing publication results.

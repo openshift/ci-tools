@@ -20,49 +20,7 @@ func ReplaceWithNextVersionInPlace(line *string, major int) error {
 // Uses word-boundary-like context (non-digit or string edge) to avoid
 // false positives from substring matches (e.g., "5.0" inside "15.0").
 func ReplaceWithNextVersion(line string, major int) (string, error) {
-	p := fmt.Sprintf(`%d\.(\d+)`, major)
-	r := regexp.MustCompile(p)
-	indices := r.FindAllStringSubmatchIndex(line, -1)
-	if indices == nil {
-		return line, nil
-	}
-
-	// Filter matches: keep only those bounded by non-digit (or string edge)
-	var validIndices [][]int
-	for _, idx := range indices {
-		matchStart := idx[0]
-		matchEnd := idx[1]
-		if matchStart > 0 && line[matchStart-1] >= '0' && line[matchStart-1] <= '9' {
-			continue
-		}
-		if matchEnd < len(line) && line[matchEnd] >= '0' && line[matchEnd] <= '9' {
-			continue
-		}
-		validIndices = append(validIndices, idx)
-	}
-
-	if len(validIndices) == 0 {
-		return line, nil
-	}
-
-	// Replace minor versions at exact positions, right-to-left to preserve indices
-	for i := len(validIndices) - 1; i >= 0; i-- {
-		idx := validIndices[i]
-		minorStart, minorEnd := idx[2], idx[3]
-		minorStr := line[minorStart:minorEnd]
-		// Skip minors with leading zeroes (not standard version numbers)
-		if len(minorStr) > 1 && minorStr[0] == '0' {
-			continue
-		}
-		minor, err := strconv.Atoi(minorStr)
-		if err != nil {
-			return line, fmt.Errorf("collect dot-separated versions: %w", err)
-		}
-		nextMinor := strconv.Itoa(minor + 1)
-		line = line[:minorStart] + nextMinor + line[minorEnd:]
-	}
-
-	return line, nil
+	return replaceVersionWithSeparator(line, major, ".")
 }
 
 // ReplaceVersionVariants replaces version strings in all common formats:
@@ -128,8 +86,15 @@ func replaceVersionWithSeparator(line string, major int, sep string) (string, er
 		idx := validIndices[i]
 		minorStart, minorEnd := idx[2], idx[3]
 		minorStr := line[minorStart:minorEnd]
+		// Dotted versions with leading zeroes are not standard version numbers.
+		if sep == "." && len(minorStr) > 1 && minorStr[0] == '0' {
+			continue
+		}
 		minor, err := strconv.Atoi(minorStr)
 		if err != nil {
+			if sep == "." {
+				return line, fmt.Errorf("collect dot-separated versions: %w", err)
+			}
 			return line, fmt.Errorf("collect %q-separated versions: %w", sep, err)
 		}
 		nextMinor := strconv.Itoa(minor + 1)

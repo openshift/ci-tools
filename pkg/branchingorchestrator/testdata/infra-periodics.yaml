@@ -1,0 +1,110 @@
+periodics:
+- agent: kubernetes
+- agent: kubernetes
+  cluster: app.ci
+  cron: 0 */4 * * 1-5
+  decorate: true
+  extra_refs:
+  - base_ref: main
+    org: openshift
+    repo: release
+  - base_ref: openshift-5.1
+    org: openshift
+    repo: ocp-build-data
+  labels:
+    ci.openshift.io/role: infra
+  name: periodic-prow-auto-config-brancher
+  spec:
+    containers:
+    - args:
+      - --github-app-id=$(GITHUB_APP_ID)
+      - --github-app-private-key-path=/etc/github/cert
+      - --github-endpoint=http://ghproxy
+      - --github-endpoint=https://api.github.com
+      - --github-graphql-endpoint=http://ghproxy/graphql
+      - --confirm=true
+      - --git-name=openshift-merge-bot[bot]
+      - --git-email=148852131+openshift-merge-bot[bot]@users.noreply.github.com
+      - --target-dir=.
+      - --config-dir=./ci-operator/config
+      - --current-release=5.1
+      - --future-release=5.2
+      - --self-approve=true
+      - --assign=openshift/test-platform
+      - --whitelist-file=./core-services/openshift-priv/_whitelist.yaml
+      - --managed-repos-config=./core-services/prow/_managed-repos.yaml
+      command:
+      - /usr/bin/auto-config-brancher
+- agent: kubernetes
+  cluster: app.ci
+  cron: '@yearly'
+  decorate: true
+  extra_refs:
+  - base_ref: main
+    org: openshift
+    repo: release
+  labels:
+    ci.openshift.io/role: infra
+  name: periodic-openshift-release-fast-forward
+  spec:
+    containers:
+    - args:
+      - --config-dir=./ci-operator/config/
+      - --current-release=5.1
+      - --future-release=5.2
+      - --confirm
+      - --username=openshift-merge-robot
+      - --token-path=/etc/github/oauth
+      - --ignore=Azure/ARO-HCP
+      command:
+      - repo-brancher
+- agent: kubernetes
+  cluster: app.ci
+  cron: '@yearly'
+  decorate: true
+  extra_refs:
+  - base_ref: main
+    org: openshift
+    repo: release
+  labels:
+    ci.openshift.io/role: infra
+  name: periodic-openshift-release-fast-forward-5.0-to-4.23
+  spec:
+    containers:
+    - args:
+      - --config-dir=./ci-operator/config/
+      - --current-release=5.0
+      - --future-release=4.23
+      - --confirm
+      - --username=openshift-merge-robot
+      - --token-path=/etc/github/oauth
+      - --ignore=Azure/ARO-HCP
+      command:
+      - repo-brancher
+- agent: kubernetes
+  cluster: app.ci
+  decorate: true
+  extra_refs:
+  - base_ref: main
+    org: openshift
+    repo: release
+  interval: 2h
+  labels:
+    ci.openshift.io/role: infra
+  name: periodic-openshift-release-merge-blockers
+  spec:
+    containers:
+    - args:
+      - --github-app-id=$(GITHUB_APP_ID)
+      - --github-app-private-key-path=/etc/github/cert
+      - --github-endpoint=http://ghproxy
+      - --github-endpoint=https://api.github.com
+      - --github-graphql-endpoint=http://ghproxy/graphql
+      - --dry-run=false
+      - --config-dir=./ci-operator/config/
+      - --current-release=4.22
+      - --current-release=5.1
+      - --future-release=4.23
+      - --future-release=5.2
+      command:
+      - blocking-issue-creator

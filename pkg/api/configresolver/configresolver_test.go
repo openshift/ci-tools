@@ -81,7 +81,7 @@ func TestIntegratedStream(t *testing.T) {
 			isNS:     "ocp",
 			isName:   "4.15",
 			client:   fakeclient.NewClientBuilder().WithRuntimeObjects(ocp415Stream.DeepCopy()).Build(),
-			expected: &IntegratedStream{Tags: []string{"bar", "foo"}, ReleaseControllerConfigName: "4.15.0-0.ci"},
+			expected: &IntegratedStream{Tags: []string{"bar", "foo"}, ReleaseControllerConfigName: "4.15.0-0.ci", Exists: true},
 		},
 		{
 			name:        "not found",
@@ -95,7 +95,7 @@ func TestIntegratedStream(t *testing.T) {
 			isNS:     "ocp",
 			isName:   "5.1",
 			client:   fakeclient.NewClientBuilder().WithRuntimeObjects(ocp51Stream.DeepCopy()).Build(),
-			expected: &IntegratedStream{Tags: []string{"bar", "foo"}, ReleaseControllerConfigName: ""},
+			expected: &IntegratedStream{Tags: []string{"bar", "foo"}, ReleaseControllerConfigName: "", Exists: true},
 		},
 		{
 			name:   "tags sourced from spec instead of status",
@@ -119,7 +119,7 @@ func TestIntegratedStream(t *testing.T) {
 					},
 				},
 			}).Build(),
-			expected: &IntegratedStream{Tags: []string{"spec-only", "common"}, ReleaseControllerConfigName: ""},
+			expected: &IntegratedStream{Tags: []string{"spec-only", "common"}, ReleaseControllerConfigName: "", Exists: true},
 		},
 		{
 			name:   "tag sources from spec",
@@ -145,6 +145,7 @@ func TestIntegratedStream(t *testing.T) {
 				TagSources: map[string]coreapi.ObjectReference{
 					"karpenter-operator": {Kind: "DockerImage", Name: "quay-proxy.ci.openshift.org/openshift/ci@sha256:abc"},
 				},
+				Exists: true,
 			},
 		},
 		{
@@ -187,6 +188,7 @@ func TestIntegratedStream(t *testing.T) {
 				TagSources: map[string]coreapi.ObjectReference{
 					"good": {Kind: "DockerImage", Name: "quay-proxy.ci.openshift.org/openshift/ci@sha256:good"},
 				},
+				Exists: true,
 			},
 		},
 		{
@@ -258,6 +260,7 @@ func TestIntegratedStream(t *testing.T) {
 					})},
 				},
 				ReleaseControllerConfigName: "4.20.0-0.nightly-arm64",
+				Exists:                      true,
 			},
 		},
 		{
@@ -280,7 +283,8 @@ func TestIntegratedStream(t *testing.T) {
 				},
 			}).Build(),
 			expected: &IntegratedStream{
-				Tags: []string{"rhel-coreos"},
+				Tags:   []string{"rhel-coreos"},
+				Exists: true,
 			},
 		},
 		{
@@ -298,7 +302,8 @@ func TestIntegratedStream(t *testing.T) {
 				},
 			).Build(),
 			expected: &IntegratedStream{
-				Tags: []string{"only"},
+				Tags:   []string{"only"},
+				Exists: true,
 			},
 		},
 		{

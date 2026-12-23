@@ -130,6 +130,11 @@ const (
 	// to copy the annotation if it exists
 	ReleaseConfigAnnotation = "release.openshift.io/config"
 
+	// ImageStreamBaseAnnotation names the next imagestream (namespace:name) or
+	// release payload pullspec to consult when assembling an integration stream.
+	// ART sets this for openshift-priv overlay / ocp-priv redirect chains (DPTP-5678).
+	ImageStreamBaseAnnotation = "com.redhat.testplatform.openshift/base"
+
 	// AggregationIDLabel is the label used to link aggregated jobs to their aggregator job
 	AggregationIDLabel = "release.openshift.io/aggregation-id"
 

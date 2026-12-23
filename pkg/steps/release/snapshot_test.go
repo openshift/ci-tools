@@ -160,6 +160,21 @@ func TestSnapshotImportSource(t *testing.T) {
 			wantFrom: &coreapi.ObjectReference{Kind: "DockerImage", Name: artLatestCLI},
 		},
 		{
+			name:      "fills empty namespace on relative ImageStreamTag TagSources",
+			namespace: "ocp-priv",
+			stream:    "5.0",
+			tag:       "cli",
+			tagSources: map[string]coreapi.ObjectReference{
+				"cli": {Kind: "ImageStreamTag", Name: "shared:cli"},
+			},
+			wantOK: true,
+			wantFrom: &coreapi.ObjectReference{
+				Kind:      "ImageStreamTag",
+				Namespace: "ocp-priv",
+				Name:      "shared:cli",
+			},
+		},
+		{
 			name:      "ocp-arm64 numeric fallback uses QuayImageReference when TagSources cleared",
 			namespace: "ocp-arm64",
 			stream:    "4.20",

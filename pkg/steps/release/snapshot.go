@@ -141,24 +141,24 @@ func snapshotImportSource(sourceNamespace, sourceName, tag string, source *image
 		}
 		return nil, false
 	}
-	// Arch numeric integrations may resolve via ART art-latest. The resolver
-	// populates TagSources with QCI floats for that stream (same contract as
-	// ocp). Prefer those over QuayImageReference(sourceName), which would miss
-	// mirrored art-latest components. Numeric fallback clears TagSources.
-	if _, ok := configresolver.ArtLatestStreamName(sourceNamespace, sourceName); ok {
-		if ref, ok := tagSources[tag]; ok && api.UsableImageStreamTagImportSource(&ref) {
-			refCopy := ref
-			return &refCopy, true
+	// Prefer resolver-provided TagSources so follow-chain hops (DPTP-5678) and
+	// ART art-latest remaps import from the providing stream, not the request name.
+	if ref, ok := tagSources[tag]; ok && api.UsableImageStreamTagImportSource(&ref) {
+		refCopy := ref
+		// Relative IST/ISI refs must keep the providing stream's namespace.
+		if refCopy.Namespace == "" && (refCopy.Kind == "ImageStreamTag" || refCopy.Kind == "ImageStreamImage") {
+			refCopy.Namespace = sourceNamespace
 		}
+		return &refCopy, true
+	}
+	// Arch numeric integrations may resolve via ART art-latest. When TagSources
+	// were cleared (numeric fallback), keep QuayImageReference(sourceName).
+	if _, ok := configresolver.ArtLatestStreamName(sourceNamespace, sourceName); ok {
 		return from, true
 	}
 	if api.RefersToOfficialImage(sourceNamespace, api.WithOKD) {
 		if source != nil {
 			return utils.OfficialImageTagFrom(source, base), true
-		}
-		if ref, ok := tagSources[tag]; ok && api.UsableImageStreamTagImportSource(&ref) {
-			refCopy := ref
-			return &refCopy, true
 		}
 		if len(tagSources) == 0 {
 			return utils.OfficialImageTagFrom(nil, base), true

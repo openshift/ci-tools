@@ -21,6 +21,10 @@ type IntegratedStream struct {
 	Tags                        []string                           `json:"tags,omitempty"`
 	TagSources                  map[string]coreapi.ObjectReference `json:"tagSources,omitempty"`
 	ReleaseControllerConfigName string                             `json:"releaseControllerConfigName"`
+	// BaseAnnotation is the raw com.redhat.testplatform.openshift/base value, if any.
+	BaseAnnotation string `json:"baseAnnotation,omitempty"`
+	// Exists is false when the imagestream was missing (treated as an empty hop).
+	Exists bool `json:"exists"`
 }
 
 type releaseConfig struct {
@@ -97,7 +101,7 @@ func LocalIntegratedStream(ctx context.Context, client ctrlruntimeclient.Client,
 			// resolver provides the DockerImage refs to import. Point them at the
 			// QCI floats mirrored from art-latest (not raw art-dev digests).
 			stream.TagSources = quayTagSources(ns, artLatest, stream.Tags)
-			return stream, nil
+			return applyFollowChain(ctx, client, ns, artLatest, stream)
 		}
 	}
 
@@ -114,7 +118,7 @@ func LocalIntegratedStream(ctx context.Context, client ctrlruntimeclient.Client,
 		// non-official behavior of importing via QuayImageReference(ns/name/tag).
 		stream.TagSources = nil
 	}
-	return stream, nil
+	return applyFollowChain(ctx, client, ns, name, stream)
 }
 
 func quayTagSources(namespace, imageStream string, tags []string) map[string]coreapi.ObjectReference {
@@ -135,17 +139,38 @@ func quayTagSources(namespace, imageStream string, tags []string) map[string]cor
 	return sources
 }
 
+// tagSourceWithProvidingNamespace fills empty Namespace on ImageStreamTag /
+// ImageStreamImage refs so snapshot imports resolve in the providing stream's
+// namespace rather than the job namespace.
+func tagSourceWithProvidingNamespace(ref coreapi.ObjectReference, providingNS string) coreapi.ObjectReference {
+	if ref.Namespace != "" || providingNS == "" {
+		return ref
+	}
+	switch ref.Kind {
+	case "ImageStreamTag", "ImageStreamImage":
+		ref.Namespace = providingNS
+	}
+	return ref
+}
+
 func integratedStreamFromImageStream(ns, name string, is *imagev1.ImageStream) (*IntegratedStream, error) {
 	var tags []string
 	var tagSources map[string]coreapi.ObjectReference
 	for _, tag := range is.Spec.Tags {
 		tags = append(tags, tag.Name)
-		if tag.From != nil && api.UsableImageStreamTagImportSource(tag.From) {
-			if tagSources == nil {
-				tagSources = map[string]coreapi.ObjectReference{}
-			}
-			tagSources[tag.Name] = *tag.From
+		if tag.From == nil {
+			continue
 		}
+		// Namespace relative IST/ISI refs before the usability check so official
+		// payload namespaces are rejected consistently (same as snapshot imports).
+		ref := tagSourceWithProvidingNamespace(*tag.From, ns)
+		if !api.UsableImageStreamTagImportSource(&ref) {
+			continue
+		}
+		if tagSources == nil {
+			tagSources = map[string]coreapi.ObjectReference{}
+		}
+		tagSources[tag.Name] = ref
 	}
 	var releaseControllerConfigName string
 	if raw, ok := is.ObjectMeta.Annotations[api.ReleaseConfigAnnotation]; ok {
@@ -155,5 +180,11 @@ func integratedStreamFromImageStream(ns, name string, is *imagev1.ImageStream) (
 		}
 		releaseControllerConfigName = configName
 	}
-	return &IntegratedStream{Tags: tags, TagSources: tagSources, ReleaseControllerConfigName: releaseControllerConfigName}, nil
+	return &IntegratedStream{
+		Tags:                        tags,
+		TagSources:                  tagSources,
+		ReleaseControllerConfigName: releaseControllerConfigName,
+		BaseAnnotation:              is.ObjectMeta.Annotations[api.ImageStreamBaseAnnotation],
+		Exists:                      true,
+	}, nil
 }

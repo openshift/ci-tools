@@ -15,6 +15,7 @@
     resourceVersion: "1"
   spec:
     agent: kubernetes
+    cluster: default
     decoration_config:
       gcs_configuration:
         bucket: private-artifacts
@@ -96,11 +97,11 @@
         - mountPath: /secrets/manifest-tool
           name: manifest-tool-local-pusher
           readOnly: true
-        - mountPath: /etc/pull-secret
-          name: pull-secret
-          readOnly: true
         - mountPath: /etc/report
           name: result-aggregator
+          readOnly: true
+        - mountPath: /etc/pull-secret
+          name: pull-secret
           readOnly: true
       serviceAccountName: ci-operator
       volumes:
@@ -122,12 +123,14 @@
       - name: manifest-tool-local-pusher
         secret:
           secretName: manifest-tool-local-pusher
-      - name: pull-secret
-        secret:
-          secretName: registry-pull-credentials
       - name: result-aggregator
         secret:
           secretName: result-aggregator
+      - name: pull-secret
+        secret:
+          secretName: registry-pull-credentials
+    prowjob_defaults:
+      tenant_id: GlobalDefaultID
     report: true
     type: periodic
   status:
@@ -214,23 +217,25 @@
         - mountPath: /secrets/manifest-tool
           name: manifest-tool-local-pusher
           readOnly: true
-        - mountPath: /etc/pull-secret
-          name: pull-secret
-          readOnly: true
         - mountPath: /etc/report
           name: result-aggregator
+          readOnly: true
+        - mountPath: /etc/pull-secret
+          name: pull-secret
           readOnly: true
       serviceAccountName: ci-operator
       volumes:
       - name: manifest-tool-local-pusher
         secret:
           secretName: manifest-tool-local-pusher
-      - name: pull-secret
-        secret:
-          secretName: registry-pull-credentials
       - name: result-aggregator
         secret:
           secretName: result-aggregator
+      - name: pull-secret
+        secret:
+          secretName: registry-pull-credentials
+    prowjob_defaults:
+      tenant_id: GlobalDefaultID
     report: true
     type: periodic
   status:
@@ -317,23 +322,25 @@
         - mountPath: /secrets/manifest-tool
           name: manifest-tool-local-pusher
           readOnly: true
-        - mountPath: /etc/pull-secret
-          name: pull-secret
-          readOnly: true
         - mountPath: /etc/report
           name: result-aggregator
+          readOnly: true
+        - mountPath: /etc/pull-secret
+          name: pull-secret
           readOnly: true
       serviceAccountName: ci-operator
       volumes:
       - name: manifest-tool-local-pusher
         secret:
           secretName: manifest-tool-local-pusher
-      - name: pull-secret
-        secret:
-          secretName: registry-pull-credentials
       - name: result-aggregator
         secret:
           secretName: result-aggregator
+      - name: pull-secret
+        secret:
+          secretName: registry-pull-credentials
+    prowjob_defaults:
+      tenant_id: GlobalDefaultID
     report: true
     type: periodic
   status:
